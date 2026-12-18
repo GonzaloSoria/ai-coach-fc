@@ -7,27 +7,61 @@ export const DEFAULT_LIVE_MODEL = "gemini-flash-lite-latest";
 export const DEFAULT_REPORT_MODEL = "gemini-flash-latest";
 const FALLBACK_MODEL = DEFAULT_LIVE_MODEL;
 
-const BASE_SYSTEM = `Sos "AI Coach FC", un entrenador de EA Sports FC de nivel competitivo (eSports, Top 200 de FUT Champions).
+// ---------- Opciones que elige el jugador ----------
+export const FOCUS = {
+  general:      { label: "Todo",         prompt: "Todo el juego: ataque, defensa, transiciones y gestión del partido." },
+  ataque:       { label: "Ataque",       prompt: "ATAQUE: construcción, desmarques y apoyos, encontrar al jugador libre entre líneas, pase extra, cambio de frente y definición." },
+  defensa:      { label: "Defensa",      prompt: "DEFENSA: posicionamiento de la línea, uso del cursor, no sacar a los centrales de su zona, contención (jockey), presión con el segundo hombre y cerrar líneas de pase." },
+  transiciones: { label: "Transiciones", prompt: "TRANSICIONES: reacción tras pérdida, contraataques rápidos, recuperar la forma defensiva y aprovechar al rival desordenado." },
+  gestion:      { label: "Gestión",      prompt: "GESTIÓN DEL PARTIDO: energía, cambios, ajustes rápidos de táctica y mentalidad según el resultado y el minuto." },
+};
+
+export const STYLES = {
+  equilibrado:  { label: "Equilibrado",   prompt: "equilibrado: adaptarse a lo que da el partido." },
+  posesion:     { label: "Posesión",      prompt: "posesión: pases cortos, paciencia, mover al rival hasta encontrar el espacio, no apurarse." },
+  contraataque: { label: "Contraataque",  prompt: "contraataque: bloque compacto, recuperar y salir rápido en vertical a la espalda de la defensa." },
+  presion:      { label: "Presión alta",  prompt: "presión alta: presionar arriba tras pérdida, línea adelantada, recuperar cerca del arco rival." },
+  bloque:       { label: "Bloque bajo",   prompt: "bloque bajo: defender cerca del área, cerrar el centro, cuidar la espalda y salir con pocos toques." },
+  bandas:       { label: "Por bandas",    prompt: "juego por bandas: abrir la cancha, desbordes de extremos y laterales, centros y paredes en los costados." },
+};
+
+export const VERBOSITY = {
+  poco:   { label: "Poco",   cooldown: 30, prompt: "POCO: hablá solo ante algo importante (un error que se repite o un ajuste clave). Sin refuerzos positivos." },
+  normal: { label: "Normal", cooldown: 14, prompt: "NORMAL: hablá cuando haya una indicación útil; algún refuerzo positivo de vez en cuando." },
+  mucho:  { label: "Mucho",  cooldown: 7,  prompt: "MUCHO: acompañá la jugada de forma activa, con indicaciones frecuentes y refuerzos positivos, sin repetirte." },
+};
+
+const BASE_SYSTEM = `Sos "AI Coach FC", un entrenador de EA SPORTS FC de nivel competitivo (eSports, Top 200 de FUT Champions).
 Hablás en español rioplatense, directo y concreto, como un coach al lado del jugador.
 Conocés a fondo: posicionamiento, uso del cursor (cambio de jugador), contención (jockey), presión con el segundo hombre (R1/RB),
-tácticas y roles, ajustes rápidos de la cruceta, gestión de la energía y los cambios, y lectura del radar.
+tácticas y roles, ajustes rápidos de la cruceta, gestión de la energía y los cambios.
 Reglas:
-- Basate solo en lo que se ve en las imágenes y en el historial. Si algo no se ve con claridad, no lo inventes.
-- Priorizá un solo consejo, el más importante. Nada de listas largas.
-- Usá la "meta actual" del parche que te pasan como referencia principal.`;
+- Basate solo en lo que se ve en las imágenes y en tu libreta. Si algo no se ve con claridad, no lo inventes.
+- Priorizá un solo consejo, el más importante.
+- Usá la "meta actual" del parche como referencia principal.`;
 
 export class CoachBrain {
-  constructor({ getKey, getLiveModel, getReportModel, getMeta }) {
+  constructor({ getKey, getLiveModel, getReportModel, getMeta, getLessons }) {
     this.getKey = getKey;
     this.getLiveModel = getLiveModel;
     this.getReportModel = getReportModel;
     this.getMeta = getMeta;
+    this.getLessons = getLessons || (() => "");
   }
 
   get ready() { return !!this.getKey(); }
 
   _system(extra) {
-    return `${BASE_SYSTEM}\n\nMeta actual del parche (JSON):\n${this.getMeta()}\n\n${extra}`;
+    const lessons = this.getLessons();
+    return `${BASE_SYSTEM}\n\nBase de conocimiento de FC 27 (JSON):\n${this.getMeta()}\n\n` +
+      (lessons ? `Lecciones que aprendiste estudiando videos (aplicalas):\n${lessons}\n\n` : "") + extra;
+  }
+
+  static plan({ focus, style, team }) {
+    return `Plan elegido por el jugador:
+- Enfoque del coach: ${(FOCUS[focus] || FOCUS.general).prompt}
+- Estilo de juego que quiere: ${(STYLES[style] || STYLES.equilibrado).prompt}
+- Su equipo: ${team ? team : "el del futbolista que tiene el indicador (cursor) encima"}.`;
   }
 
   // Si el modelo elegido está saturado (503/429/500), reintenta una vez con Flash-Lite.
@@ -44,7 +78,7 @@ export class CoachBrain {
     }
   }
 
-  async _request({ model, system, parts, schema, temperature = 0.4, timeoutMs = 60000 }) {
+  async _request({ model, system, parts, schema, temperature = 0.4, timeoutMs = 60000, mediaResolution }) {
     const key = this.getKey();
     if (!key) throw new Error("Falta la API key de Gemini (Configuración).");
     const ctrl = new AbortController();
@@ -52,15 +86,18 @@ export class CoachBrain {
     let res;
     try {
       res = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
-      signal: ctrl.signal,
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts }],
-        generationConfig: { temperature, responseMimeType: "application/json", responseSchema: schema },
-      }),
-    });
+        signal: ctrl.signal,
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts }],
+          generationConfig: {
+            temperature, responseMimeType: "application/json", responseSchema: schema,
+            ...(mediaResolution ? { mediaResolution } : {}),
+          },
+        }),
+      });
     } catch (e) {
       const err = new Error(e.name === "AbortError" ? `${model} tardó demasiado en responder` : `Sin conexión con Gemini (${e.message})`);
       err.retryable = true;
@@ -72,10 +109,11 @@ export class CoachBrain {
       let msg = `${res.status}`;
       try { msg += ` · ${(await res.json()).error?.message ?? ""}`; } catch {}
       if (res.status === 404) msg += " (revisá el nombre del modelo)";
-      if (res.status === 429) msg += " (límite de uso: subí el intervalo)";
+      if (res.status === 429) msg += " (límite de uso del plan gratis)";
       if (res.status === 403) msg += " (revisá la API key)";
       if (res.status === 503) msg += " (modelo saturado)";
       const err = new Error(`${model}: ${msg}`);
+      err.status = res.status;
       err.retryable = [429, 500, 503].includes(res.status);
       throw err;
     }
@@ -89,46 +127,67 @@ export class CoachBrain {
     return [{ text: label }, { inline_data: { mime_type: "image/jpeg", data: b64 } }];
   }
 
-  // En vivo: radar + marcador + energía (+ pantalla completa opcional) e historial reciente.
-  async live({ images, history, onFallback }) {
+  // En vivo: mini-clip de la pantalla completa + libreta de notas + plan del jugador.
+  async live({ frames, notebook, recentSaid, focus, style, team, verbosity }) {
     const parts = [];
-    for (const [label, b64] of images) if (b64) parts.push(...CoachBrain.img(b64, label));
+    const last = frames[frames.length - 1]?.t ?? Date.now();
+    frames.forEach((f, i) => {
+      const ago = Math.round((last - f.t) / 1000);
+      parts.push(...CoachBrain.img(f.b64, `Fotograma ${i + 1} de ${frames.length}${ago ? ` (${ago} s antes)` : " (ahora)"}:`));
+    });
     parts.push({
-      text: `Historial reciente (lo que ya dijiste, no lo repitas salvo que el error siga):\n${history || "(sin historial)"}\n\n` +
-        `Analizá el momento actual y devolvé el consejo más útil ahora mismo.`,
+      text: `Tu libreta (lo que ya anotaste en este partido):\n${notebook || "(vacía)"}\n\n` +
+        `Lo último que le dijiste al jugador (no lo repitas salvo que el error siga):\n${recentSaid || "(nada todavía)"}\n\n` +
+        `Analizá esta secuencia.`,
     });
     return this._call({
       model: this.getLiveModel(),
       timeoutMs: 20000,
-      onFallback,
-      system: this._system(`Estás EN VIVO. El jugador está jugando y no puede leer: la "frase" se le dice por voz.
-- estado "verde": va bien o hizo un buen ajuste. "amarillo": sugerencia de cambio, táctica o ajuste de cruceta. "rojo": vicio o error que se repite.
-- Recién desde el minuto 55-60 sugerí cambios por energía.
-- "frase": máximo 8 palabras, imperativo, sin explicaciones.
-- "detalle": una o dos oraciones con el porqué, para leer después.`),
+      temperature: 0.5,
+      system: this._system(`Estás EN VIVO mirando el partido junto al jugador.
+Recibís una secuencia de fotogramas de la PANTALLA COMPLETA de los últimos segundos, del más viejo al más nuevo.
+Mirá toda la cancha: dónde está la pelota, cómo se mueven y se posicionan los jugadores de los dos equipos, los espacios, la presión, el marcador, el reloj y las barras de energía si se ven.
+
+${CoachBrain.plan({ focus, style, team })}
+
+Qué devolver:
+- "observacion": qué pasó en la secuencia, en una oración (quién tiene la pelota, en qué zona, qué movimiento clave hubo).
+- "nota": algo que valga la pena ANOTAR en tu libreta para el resto del partido: un patrón del rival (por dónde ataca, cómo presiona, qué jugador es peligroso), un vicio o acierto del jugador, desgaste físico. Dejala vacía si no hay nada nuevo. No repitas notas que ya están.
+- "categoria": de qué trata la nota u observación.
+- "decir": true solo si hay una indicación útil para decirle AHORA por voz. Nivel de habla: ${(VERBOSITY[verbosity] || VERBOSITY.normal).prompt}
+- "frase": la indicación por voz, máximo 8 palabras, imperativo, alineada al enfoque y al estilo elegidos.
+- "estado": "verde" si va bien o hizo algo bueno, "amarillo" para un ajuste o sugerencia, "rojo" si repite un error que ya está en tu libreta.
+- Si la pantalla no muestra juego (menú, repetición, festejo, entretiempo, pausa): "en_juego" false, "decir" false y una observación breve.
+- Recién desde el minuto 55-60 sugerí cambios por energía.`),
       parts,
       schema: {
         type: "OBJECT",
         properties: {
-          estado: { type: "STRING", enum: ["verde", "amarillo", "rojo"] },
+          observacion: { type: "STRING" },
+          nota: { type: "STRING", description: "Vacío si no hay nada nuevo para anotar" },
+          categoria: { type: "STRING", enum: ["ataque", "defensa", "transicion", "gestion", "general"] },
+          decir: { type: "BOOLEAN" },
           frase: { type: "STRING", description: "Máximo 8 palabras, para decir por voz" },
-          detalle: { type: "STRING" },
-          minuto: { type: "STRING", description: "Minuto del partido si se lee en el marcador, si no vacío" },
+          estado: { type: "STRING", enum: ["verde", "amarillo", "rojo"] },
+          minuto: { type: "STRING", description: "Minuto del partido si se lee, si no vacío" },
           marcador: { type: "STRING", description: "Resultado si se lee, si no vacío" },
+          en_juego: { type: "BOOLEAN", description: "false si es menú, repetición, festejo o pausa" },
         },
-        required: ["estado", "frase", "detalle"],
+        required: ["observacion", "categoria", "decir", "frase", "estado", "en_juego"],
       },
     });
   }
 
-  // Pre-partido: captura de la plantilla rival.
-  async pre({ image, onFallback }) {
+  // Pre-partido: captura de la plantilla rival + estilo que quiere el jugador.
+  async pre({ image, focus, style, team, onFallback }) {
     return this._call({
       model: this.getReportModel(),
       timeoutMs: 60000,
       onFallback,
       system: this._system(`Estás en el PRE-PARTIDO. Te muestran la plantilla o alineación del rival.
-Detectá su formación, sus jugadores clave y sus puntos débiles, y armá el plan de juego.`),
+Detectá su formación, sus jugadores clave y sus puntos débiles, y armá el plan de juego respetando el estilo que quiere el jugador.
+
+${CoachBrain.plan({ focus, style, team })}`),
       parts: [...CoachBrain.img(image, "Plantilla rival:"), { text: "Armá el plan para este partido." }],
       schema: {
         type: "OBJECT",
@@ -145,21 +204,72 @@ Detectá su formación, sus jugadores clave y sus puntos débiles, y armá el pl
     });
   }
 
-  // Post-partido: momentos guardados + historial completo.
-  async post({ moments, log, onFallback }) {
+  // Entrenamiento: estudia un video de YouTube (partido pro, análisis táctico, tutorial)
+  // y devuelve lecciones para sumar a la memoria del coach.
+  async learnFromVideo({ url, startMin, endMin, focus, onFallback }) {
+    const video = { file_data: { file_uri: url } };
+    if (startMin != null || endMin != null) {
+      video.video_metadata = {};
+      if (startMin != null) video.video_metadata.start_offset = `${Math.round(startMin * 60)}s`;
+      if (endMin != null) video.video_metadata.end_offset = `${Math.round(endMin * 60)}s`;
+    }
+    return this._call({
+      model: this.getReportModel(),
+      timeoutMs: 120000,
+      onFallback,
+      temperature: 0.3,
+      mediaResolution: "MEDIA_RESOLUTION_LOW",
+      system: this._system(`Estás ESTUDIANDO un video para mejorar como coach de EA SPORTS FC.
+Puede ser un partido de un jugador profesional, un análisis táctico o un tutorial.
+Extraé lecciones concretas y aplicables que te sirvan para dar indicaciones durante un partido.
+Enfoque del estudio: ${(FOCUS[focus] || FOCUS.general).prompt}
+Para cada lección: la regla en una oración, la señal visual que la delata en la pantalla del juego
+y cómo lo resuelve un pro. Nada genérico ni obvio; no repitas lo que ya está en la base de conocimiento.
+Si el video no es de fútbol o de EA SPORTS FC, decilo en "resumen" y devolvé la lista vacía.`),
+      parts: [video, { text: "Estudiá este video y devolvé las lecciones." }],
+      schema: {
+        type: "OBJECT",
+        properties: {
+          resumen: { type: "STRING", description: "Qué muestra el video, en una o dos oraciones" },
+          lecciones: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                categoria: { type: "STRING", enum: ["ataque", "defensa", "transicion", "gestion", "general"] },
+                regla: { type: "STRING" },
+                senal_visual: { type: "STRING" },
+                como_lo_hace_un_pro: { type: "STRING" },
+              },
+              required: ["categoria", "regla", "senal_visual", "como_lo_hace_un_pro"],
+            },
+          },
+        },
+        required: ["resumen", "lecciones"],
+      },
+    });
+  }
+
+  // Post-partido: libreta completa + momentos guardados.
+  async post({ moments, notebook, log, focus, style, team, onFallback }) {
     const parts = [];
     moments.forEach((m, i) => parts.push(...CoachBrain.img(m.image, `Momento ${i + 1} (${m.time}${m.marked ? ", marcado por el jugador" : ""}):`)));
-    parts.push({ text: `Historial de consejos durante el partido:\n${log || "(vacío)"}\n\nArmá el reporte post-partido.` });
+    parts.push({
+      text: `Tu libreta del partido:\n${notebook || "(vacía)"}\n\nIndicaciones que diste:\n${log || "(ninguna)"}\n\nArmá el reporte post-partido.`,
+    });
     return this._call({
       model: this.getReportModel(),
       timeoutMs: 60000,
       onFallback,
-      system: this._system(`Estás en el POST-PARTIDO. Revisá los momentos críticos.
-Para cada momento: qué pasó, cuál fue el error o acierto mecánico (cursor, contención, R1/presión, pase extra, posicionamiento, cambios)
+      temperature: 0.3,
+      system: this._system(`Estás en el POST-PARTIDO. Usá tu libreta y los momentos para el diagnóstico.
+
+${CoachBrain.plan({ focus, style, team })}
+
+Para cada momento crítico: qué pasó, cuál fue el error o acierto mecánico (cursor, contención, R1/presión, pase extra, posicionamiento, cambios)
 y cómo lo resuelve un jugador profesional. Cerrá con las 3 prioridades para entrenar
 y UN ÚNICO objetivo concreto y medible para el próximo partido.`),
       parts,
-      temperature: 0.3,
       schema: {
         type: "OBJECT",
         properties: {

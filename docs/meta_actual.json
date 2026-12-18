@@ -1,18 +1,66 @@
 {
-  "version": "plantilla-inicial",
-  "nota": "Editá este archivo (o el campo Meta en Configuración) con las reglas del parche actual.",
+  "version": "FC 27 · diciembre 2026",
+  "cambios_fc27": [
+    "Los defensores controlados por la IA ya no entran solos a quitar: se posicionan y cubren, pero la entrada la tiene que hacer el jugador.",
+    "La contención (jockey) manual es más rápida y la entrada de pie manual tiene más alcance.",
+    "Las corridas curvas y las de 'pasá y seguí' se activan a mano y solo duran un tramo; después el jugador vuelve a su posición.",
+    "Los pases filtrados (rasos y elevados) ya no se corrigen solos hacia el espacio libre: hay que apuntar bien.",
+    "Los centros tienen más control manual.",
+    "Los córners se juegan en dos etapas: primero se acomodan los atacantes y después llega la pelota.",
+    "Nueva gambeta en desequilibrio (Off-Balance Dribbling).",
+    "Se rebalancearon PlayStyles y atributos: los atributos base pesan más que el ícono de PlayStyle."
+  ],
+  "tacticas": {
+    "formaciones_meta": [
+      "4-2-1-3: la más usada desde el lanzamiento; ideal con buenos extremos.",
+      "4-3-1-2: muy usada por pros; ideal con mediocampistas fuertes y dos delanteros.",
+      "4-2-3-1 abierto: la opción más segura y equilibrada.",
+      "4-4-1-1: la clásica para jugar de contraataque."
+    ],
+    "instrucciones": [
+      "Casi todas las formaciones top usan dos mediocentros defensivos.",
+      "Salida Equilibrada o de Contraataque, con la línea defensiva alrededor de 55-60.",
+      "Configurar el rol FC IQ de cada titular: cambia más el comportamiento que las barras."
+    ]
+  },
   "defensa": [
-    "No sacar a los centrales con el cursor: defender con el mediocentro y contener (jockey) en vez de entrar.",
-    "Mantener la línea defensiva compacta; si el rival tiene delanteros rápidos, bajar la altura.",
-    "Cambiar de jugador (cursor) al que está más cerca de la línea de pase, no al que está más cerca de la pelota."
+    "Contené primero (jockey): acompañá al atacante y entrá solo cuando la pelota quede suelta.",
+    "Tirarse a quitar es el error más común y en FC 27 se paga más: la IA ya no cubre ni entra por vos.",
+    "Contra un atacante rápido: contención con sprint y soltá el sprint al acercarte para no pasarte de largo.",
+    "Presión del segundo hombre (R1/RB) en toques cortos para sumar presión sin romper la forma; no la uses seguido con los centrales.",
+    "Cuidá el centro primero; el central sale de la línea solo si es gol seguro o si está seguro de ganar la pelota.",
+    "Mantené un cuerpo de distancia y moverte de costado; los centrales, adentro del área.",
+    "Con el cursor, tomá al defensor que corta la línea de pase, no siempre al más cercano a la pelota."
   ],
   "ataque": [
-    "Paciencia en la salida: pases cortos hasta encontrar al jugador libre entre líneas.",
-    "Usar el pase extra antes de rematar cuando el arquero está bien posicionado.",
-    "Cambiar el frente de ataque cuando el rival cierra un costado."
+    "Adentro del área, el tiro bajo y fuerte (low driven) es el remate más confiable.",
+    "El tiro colocado necesita espacio y ángulo: mejor al segundo palo y con la pierna hábil.",
+    "El tiro potente sirve desde afuera del área cuando hay tiempo para cargarlo.",
+    "No rematés apurado: mirá al arquero y usá un amague de tiro o una bicicleta para abrir el ángulo.",
+    "Armá triángulos y jugá por el centro; los extremos invertidos estiran la defensa.",
+    "Atacá el espacio entre el central y el lateral con el enganche o el extremo invertido.",
+    "El amague de tiro con freno corta un duelo en carrera; con L1/LB suma aceleración para los extremos.",
+    "Los filtrados ya no se corrigen solos: apuntá al espacio con precisión.",
+    "Las corridas manuales duran un tramo: pedilas justo antes del pase, no antes."
+  ],
+  "transiciones": [
+    "Tras pérdida, presioná con el más cercano y cerrá el pase al medio; no persigas con los centrales.",
+    "Si los laterales están arriba al perder la pelota, replegá primero con los mediocentros.",
+    "Al recuperar con el rival desordenado, salí rápido en vertical antes de que se reacomode."
   ],
   "gestion": [
-    "Revisar la energía desde el minuto 55-60 y hacer cambios en laterales y extremos primero.",
-    "Si vas ganando en el final, pasar a una táctica más defensiva desde la cruceta."
+    "Revisá la energía desde el minuto 55-60; cambiá primero laterales y extremos.",
+    "Si ganás en el final, pasá a una mentalidad más defensiva desde la cruceta.",
+    "Si perdés en el final, sumá un delantero y subí la línea de a poco, no de golpe."
+  ],
+  "senales_visuales": [
+    "Un central lejos de su línea persiguiendo a un delantero deja un hueco a su espalda.",
+    "Línea defensiva despareja (un defensor más adelantado que el resto) habilita el pase filtrado.",
+    "Mucha distancia entre mediocampistas y defensores deja espacio entre líneas para el enganche rival.",
+    "Laterales muy altos sin cobertura cuando se pierde la pelota: riesgo de contraataque por la banda.",
+    "El jugador controlado corre hacia la pelota en vez de cortar el pase: falta de uso del cursor.",
+    "Muchos jugadores amontonados del lado de la pelota: hay un cambio de frente disponible.",
+    "El atacante con la pelota y varios rivales cerca del área: conviene el pase extra en vez del remate.",
+    "Barras de energía bajas (amarillas o rojas) sobre los jugadores: momento de cambios."
   ]
 }

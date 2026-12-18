@@ -1,11 +1,13 @@
-import { ScreenCapture, DEFAULT_REGIONS } from "./capture.js";
-import { CoachBrain, DEFAULT_LIVE_MODEL, DEFAULT_REPORT_MODEL } from "./brain.js";
-import { historyRepo } from "./storage.js";
+import { ScreenCapture, createWorkerTimer } from "./capture.js";
+import { CoachBrain, DEFAULT_LIVE_MODEL, DEFAULT_REPORT_MODEL, FOCUS, STYLES, VERBOSITY } from "./brain.js";
+import { historyRepo, lessonsRepo } from "./storage.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "aicoachfc.v1";
-const MAX_MOMENTS = 40;
+const MAX_MOMENTS = 60;
+const MAX_LESSONS_IN_PROMPT = 25;
 const STATE_MAP = { verde: "green", amarillo: "yellow", rojo: "red" };
+const CAT_LABEL = { ataque: "Ataque", defensa: "Defensa", transicion: "Transición", gestion: "Gestión", general: "General", pausa: "Pausa" };
 
 // ---------- Configuración persistente ----------
 let defaultMeta = "{}";
@@ -14,19 +16,39 @@ const cfg = Object.assign(
     key: "",
     liveModel: DEFAULT_LIVE_MODEL,
     reportModel: DEFAULT_REPORT_MODEL,
-    interval: 15,
-    cooldown: 25,
+    interval: 6,
+    frames: 4,
     voice: true,
-    full: true,
     meta: "",
-    regions: structuredClone(DEFAULT_REGIONS),
+    focus: "general",
+    style: "equilibrado",
+    verbosity: "normal",
+    team: "",
   },
   JSON.parse(localStorage.getItem(STORE) || "{}"),
 );
+for (const old of ["model", "regions", "full", "cooldown"]) delete cfg[old]; // claves de versiones anteriores
+if (!FOCUS[cfg.focus]) cfg.focus = "general";
+if (!STYLES[cfg.style]) cfg.style = "equilibrado";
+if (!VERBOSITY[cfg.verbosity]) cfg.verbosity = "normal";
 const save = () => localStorage.setItem(STORE, JSON.stringify(cfg));
 
-// ---------- Estado de la sesión ----------
-const session = { moments: [], log: [], startedAt: 0, inFlight: false, lastSpeak: 0, analysisTimer: null };
+// ---------- Estado del partido ----------
+const session = {
+  notes: [],      // notas de la libreta: { time, cat, text }
+  obs: [],        // observaciones de cada análisis: { time, cat, text }
+  log: [],        // indicaciones dichas: { time, estado, frase, detalle }
+  moments: [],    // fotogramas para el post-partido: { image, time, marked }
+  startedAt: 0,
+  inFlight: false,
+  lastSpeak: 0,
+  lastMomentAt: 0,
+  backoffUntil: 0,
+  lastError: "",
+  lastAnalysisAt: 0,
+  reported: false,
+};
+let lessonsCache = [];
 
 // ---------- Módulos ----------
 const brain = new CoachBrain({
@@ -34,18 +56,34 @@ const brain = new CoachBrain({
   getLiveModel: () => cfg.liveModel?.trim() || DEFAULT_LIVE_MODEL,
   getReportModel: () => cfg.reportModel?.trim() || DEFAULT_REPORT_MODEL,
   getMeta: () => cfg.meta || defaultMeta,
+  getLessons: () => lessonsCache.slice(0, MAX_LESSONS_IN_PROMPT)
+    .map((l) => `- (${CAT_LABEL[l.categoria] || l.categoria}) ${l.regla} Señal: ${l.senal_visual}`).join("\n"),
 });
 
 const capture = new ScreenCapture({
   video: $("preview"),
-  regions: cfg.regions,
-  onTick: (frame, w, h) => {
-    for (const name of Object.keys(cfg.regions)) {
-      ScreenCapture.drawRegion(frame, w, h, cfg.regions[name], $(`crop-${name}`), 480);
-    }
-  },
+  frameWidth: 960,
+  quality: 0.6,
   onEnded: () => stopCoach("Se dejó de compartir la pantalla."),
 });
+
+const plan = () => ({ focus: cfg.focus, style: cfg.style, team: cfg.team.trim(), verbosity: cfg.verbosity });
+
+// ---------- Utilidades de interfaz ----------
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+const clock = () => {
+  const s = Math.floor((Date.now() - (session.startedAt || Date.now())) / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+};
+const minuteLabel = (r) => {
+  const m = parseInt(r?.minuto, 10);
+  return Number.isFinite(m) ? `${m}'` : clock();
+};
 
 // ---------- Avatar y voz ----------
 const avatar = $("avatar");
@@ -66,11 +104,14 @@ function pickVoice() {
 }
 if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 
-function speak(text, priority = false) {
-  if (!cfg.voice || !("speechSynthesis" in window) || !text) return;
+// Devuelve true si la frase se dijo (respeta la pausa según "Cuánto habla").
+function speak(text, priority = false, force = false) {
+  if (!text || !("speechSynthesis" in window)) return false;
+  if (!cfg.voice && !force) return false;
   const now = Date.now();
-  const minGap = (priority ? Math.min(10, cfg.cooldown) : cfg.cooldown) * 1000;
-  if (now - session.lastSpeak < minGap) return;
+  const cooldown = VERBOSITY[cfg.verbosity].cooldown;
+  const gap = (priority ? Math.min(8, cooldown) : cooldown) * 1000;
+  if (!force && now - session.lastSpeak < gap) return false;
   session.lastSpeak = now;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -78,112 +119,83 @@ function speak(text, priority = false) {
   if (esVoice) u.voice = esVoice;
   u.rate = 1.12;
   speechSynthesis.speak(u);
+  return true;
 }
 
-// ---------- Feed ----------
-const clock = () => {
-  const s = Math.floor((Date.now() - (session.startedAt || Date.now())) / 1000);
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-};
-function addFeed(state, title, detail = "") {
-  const li = document.createElement("li");
+// ---------- Indicaciones (feed) ----------
+function addFeed(state, title, detail = "", time = clock()) {
+  const li = el("li");
   li.dataset.s = state;
-  const t = document.createElement("span"); t.className = "t"; t.textContent = clock();
-  const b = document.createElement("strong"); b.textContent = title;
-  li.append(t, b);
-  if (detail) { const d = document.createElement("span"); d.className = "d"; d.textContent = detail; li.append(d); }
+  li.append(el("span", time, "t"), el("strong", title));
+  if (detail) li.append(el("span", detail, "d"));
   $("feed").prepend(li);
-  while ($("feed").children.length > 100) $("feed").lastChild.remove();
+  while ($("feed").children.length > 120) $("feed").lastChild.remove();
 }
 
-// ---------- Regiones: dibujo y calibración ----------
-const layer = $("regionsLayer");
-const activeRegion = () => document.querySelector('input[name="region"]:checked').value;
+// ---------- Libreta del coach ----------
+function addNotebook(kind, cat, text, time) {
+  const list = $("notebook");
+  list.querySelector(".empty")?.remove();
+  const li = el("li", null, kind);
+  li.append(el("span", time, "min"));
+  const c = el("span", CAT_LABEL[cat] || "General", "cat"); c.dataset.c = cat;
+  li.append(c, el("span", text, "txt"));
+  list.prepend(li);
+  while (list.children.length > 250) list.lastChild.remove();
+}
+function resetNotebook() {
+  $("notebook").innerHTML = "";
+  $("notebook").append(el("li", "Cuando arranque el partido, el coach va a anotar acá lo que ve: patrones del rival, tus aciertos y tus vicios.", "empty muted"));
+}
+$("chkObs").onchange = () => $("notebook").classList.toggle("hide-obs", !$("chkObs").checked);
 
-function renderRegions() {
-  layer.innerHTML = "";
-  for (const [name, r] of Object.entries(cfg.regions)) {
-    const d = document.createElement("div");
-    d.className = "region-box" + (name === activeRegion() ? " active" : "") + (r.y < 0.06 ? " label-below" : "");
-    d.dataset.r = name;
-    const tag = document.createElement("span"); tag.textContent = name === "energia" ? "energía" : name;
-    d.append(tag);
-    Object.assign(d.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
-    layer.append(d);
-  }
+const norm = (t) => t.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+function isDuplicateNote(text) {
+  const n = norm(text);
+  return session.notes.slice(-12).some((x) => {
+    const m = norm(x.text);
+    return m === n || (n.length > 20 && (m.includes(n) || n.includes(m)));
+  });
 }
 
-let drag = null;
-const rel = (e) => {
-  const b = layer.getBoundingClientRect();
-  return { x: Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), y: Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)) };
-};
-layer.addEventListener("pointerdown", (e) => { drag = rel(e); layer.setPointerCapture(e.pointerId); });
-layer.addEventListener("pointermove", (e) => {
-  if (!drag) return;
-  const p = rel(e);
-  const r = { x: Math.min(drag.x, p.x), y: Math.min(drag.y, p.y), w: Math.abs(p.x - drag.x), h: Math.abs(p.y - drag.y) };
-  if (r.w > 0.01 && r.h > 0.01) { cfg.regions[activeRegion()] = r; renderRegions(); }
-});
-layer.addEventListener("pointerup", () => { if (drag) { drag = null; save(); } });
-document.querySelectorAll('input[name="region"]').forEach((i) => i.addEventListener("change", renderRegions));
-$("btnResetRegions").onclick = () => { cfg.regions = structuredClone(DEFAULT_REGIONS); capture.regions = cfg.regions; save(); renderRegions(); };
-
-// Mantener la proporción de la vista previa igual a la captura.
-$("preview").addEventListener("loadedmetadata", (e) => {
-  const v = e.target;
-  if (v.videoWidth) $("previewWrap").style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
-});
-
-// ---------- Análisis en vivo ----------
-function historyText() {
-  return session.log.slice(-6).map((l) => `[${l.time}] ${l.estado}: ${l.frase}`).join("\n");
+// Evita repetir casi la misma indicación en poco tiempo (comparación por palabras).
+function isRepeatedTip(frase) {
+  const words = (t) => new Set(norm(t).split(" ").filter((w) => w.length > 2));
+  const a = words(frase);
+  if (!a.size) return false;
+  return session.log.slice(-3).some((l) => {
+    if (Date.now() - l.at > 45000) return false;
+    const b = words(l.frase);
+    const inter = [...a].filter((w) => b.has(w)).length;
+    return inter / Math.min(a.size, b.size || 1) >= 0.6;
+  });
 }
 
-function storeMoment(image, marked = false) {
-  if (!image) return;
-  session.moments.push({ image, time: clock(), marked });
-  if (session.moments.length > MAX_MOMENTS) {
-    // Descartar el más viejo que no haya sido marcado a mano.
-    const i = session.moments.findIndex((m) => !m.marked);
-    session.moments.splice(i >= 0 ? i : 0, 1);
-  }
-  $("keyCount").textContent = session.moments.length;
+function notebookText() {
+  const notes = session.notes.slice(-15).map((n) => `[${n.time}] (${CAT_LABEL[n.cat] || n.cat}) ${n.text}`);
+  const obs = session.obs.slice(-3).map((o) => `[${o.time}] Recién: ${o.text}`);
+  return [...notes, ...obs].join("\n");
 }
 
-async function analyzeLive() {
-  if (!capture.lastFrame || session.inFlight) return;
-  const full = capture.snapshot(null, 960, 0.7);
-  if (!brain.ready) { storeMoment(full); return; }
-  session.inFlight = true;
-  avatar.classList.add("thinking");
-  try {
-    const images = [
-      ["Marcador y reloj:", capture.snapshot(cfg.regions.marcador, 512)],
-      ["Radar / minimapa:", capture.snapshot(cfg.regions.radar, 640, 0.85)],
-      ["Zona del jugador controlado (barra de energía):", capture.snapshot(cfg.regions.energia, 640)],
-    ];
-    if (cfg.full) images.push(["Pantalla completa (reducida):", full]);
-    const t0 = performance.now();
-    const r = await brain.live({ images, history: historyText(), onFallback: fallbackNote });
-    const state = STATE_MAP[r.estado] || "yellow";
-    session.log.push({ time: clock(), estado: r.estado, frase: r.frase, detalle: r.detalle, minuto: r.minuto, marcador: r.marcador });
-    updateScoreboard(r, performance.now() - t0);
-    const tag = [r.minuto && `min ${r.minuto}`, r.marcador].filter(Boolean).join(" · ");
-    setAvatar(state, r.frase);
-    addFeed(state, r.frase, [r.detalle, tag && `(${tag})`].filter(Boolean).join(" "));
-    speak(r.frase, state === "red");
-    storeMoment(full, false);
-  } catch (err) {
-    addFeed("error", "Error del coach", err.message);
-    setAvatar("idle", "No pude analizar");
-  } finally {
-    session.inFlight = false;
-    avatar.classList.remove("thinking");
-  }
+// ---------- Tira de fotogramas ----------
+function renderFilmstrip(frames) {
+  const figs = $("filmstrip").querySelectorAll("figure");
+  const last = frames[frames.length - 1]?.t ?? Date.now();
+  figs.forEach((fig, i) => {
+    const f = frames[frames.length - figs.length + i];
+    const img = fig.querySelector("img");
+    if (f) {
+      img.src = `data:image/jpeg;base64,${f.b64}`;
+      const ago = Math.round((last - f.t) / 1000);
+      fig.querySelector("figcaption").textContent = ago ? `-${ago} s` : "ahora";
+    } else {
+      img.removeAttribute("src");
+      fig.querySelector("figcaption").textContent = "—";
+    }
+  });
 }
 
-// ---------- Tablero de datos ----------
+// ---------- Tablero ----------
 function updateScoreboard(r, latencyMs) {
   if (r?.marcador) $("statScore").textContent = r.marcador.replace(/\s*-\s*/, " : ").toUpperCase();
   if (r?.minuto) {
@@ -191,6 +203,7 @@ function updateScoreboard(r, latencyMs) {
     $("statMinute").textContent = Number.isFinite(m) ? `${m}'` : r.minuto;
   }
   $("statTips").textContent = session.log.length;
+  $("statNotes").textContent = session.notes.length;
   const reds = session.log.filter((l) => l.estado === "rojo").length;
   $("statAlerts").textContent = reds;
   $("statAlerts").classList.toggle("hot", reds > 0);
@@ -200,48 +213,118 @@ function resetScoreboard() {
   $("statScore").textContent = "— : —";
   $("statMinute").textContent = "—";
   $("statLatency").textContent = "—";
-  $("statFps").textContent = "—";
   updateScoreboard(null);
 }
 
-function fallbackNote(model) {
-  addFeed("yellow", "Modelo saturado", `${model} no respondió; reintentando con ${DEFAULT_LIVE_MODEL}.`);
+// ---------- Momentos para el post-partido ----------
+function storeMoment(image, marked = false) {
+  if (!image) return;
+  session.moments.push({ image, time: clock(), marked });
+  session.lastMomentAt = Date.now();
+  if (session.moments.length > MAX_MOMENTS) {
+    // Raleo: se descarta uno de cada dos no marcados, así quedan momentos de todo el partido.
+    let keep = true;
+    session.moments = session.moments.filter((m) => m.marked || (keep = !keep));
+  }
+  $("keyCount").textContent = session.moments.length;
 }
 
-// Temporizador de análisis (también en un worker para que no se frene en segundo plano).
+// ---------- Análisis en vivo ----------
+async function analyzeLive() {
+  if (!capture.active || session.inFlight || Date.now() < session.backoffUntil) return;
+  const frames = capture.clip(cfg.frames, cfg.interval * 1000);
+  if (!frames.length) return;
+  renderFilmstrip(frames);
+  session.lastAnalysisAt = Date.now();
+  const latest = frames[frames.length - 1];
+  if (!brain.ready) {
+    if (Date.now() - session.lastMomentAt > 30000) storeMoment(latest.b64);
+    return;
+  }
+  session.inFlight = true;
+  avatar.classList.add("thinking");
+  $("filmstrip").classList.add("sending");
+  const t0 = performance.now();
+  try {
+    const r = await brain.live({
+      frames,
+      notebook: notebookText(),
+      recentSaid: session.log.slice(-4).map((l) => `[${l.time}] ${l.frase}`).join("\n"),
+      ...plan(),
+    });
+    session.lastError = "";
+    const time = minuteLabel(r);
+    const cat = r.en_juego === false ? "pausa" : (r.categoria || "general");
+
+    // 1) Observación de la secuencia (no se repiten las pausas seguidas).
+    if (r.observacion && !(cat === "pausa" && session.obs.at(-1)?.cat === "pausa")) {
+      session.obs.push({ time, cat, text: r.observacion });
+      addNotebook("obs", cat, r.observacion, time);
+    }
+
+    // 2) Nota para la libreta (patrones, vicios, aciertos).
+    const nota = (r.nota || "").trim();
+    let important = false;
+    if (r.en_juego !== false && nota && !isDuplicateNote(nota)) {
+      session.notes.push({ time, cat, text: nota });
+      addNotebook("note", cat, nota, time);
+      important = true;
+    }
+
+    // 3) Indicación por voz.
+    const isRed = r.estado === "rojo";
+    if (r.en_juego !== false && r.decir && r.frase && (isRed || !isRepeatedTip(r.frase))) {
+      const state = STATE_MAP[r.estado] || "yellow";
+      const said = speak(r.frase, state === "red");
+      session.log.push({ time, at: Date.now(), estado: r.estado, frase: r.frase, detalle: r.observacion });
+      setAvatar(state, r.frase);
+      addFeed(state, r.frase, `${r.observacion || ""}${said || !cfg.voice ? "" : " (sin voz: pausa entre frases)"}`, time);
+      important = important || state === "red";
+    }
+
+    updateScoreboard(r, performance.now() - t0);
+    if (important || Date.now() - session.lastMomentAt > 30000) storeMoment(latest.b64);
+  } catch (err) {
+    if (err.status === 429) {
+      session.backoffUntil = Date.now() + 30000;
+      addFeed("yellow", "Límite del plan gratis", "Pauso el análisis 30 segundos. Si se repite, subí los segundos entre análisis en Configuración.");
+    } else if (err.message !== session.lastError) {
+      addFeed("error", "Error del coach", err.message);
+    }
+    session.lastError = err.message;
+  } finally {
+    session.inFlight = false;
+    avatar.classList.remove("thinking");
+    $("filmstrip").classList.remove("sending");
+  }
+}
+
+let analysisTimer = null;
 function startAnalysisLoop() {
   stopAnalysisLoop();
   if (!$("chkAuto").checked) return;
-  const src = `let id;onmessage=e=>{clearInterval(id);if(e.data>0)id=setInterval(()=>postMessage(0),e.data)}`;
-  const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-  const w = new Worker(url);
-  w.onmessage = analyzeLive;
-  w.postMessage(Math.max(5, cfg.interval) * 1000);
-  session.analysisTimer = { w, url };
+  analysisTimer = createWorkerTimer();
+  analysisTimer.start(Math.max(4, cfg.interval) * 1000, analyzeLive);
 }
 function stopAnalysisLoop() {
-  if (!session.analysisTimer) return;
-  session.analysisTimer.w.terminate();
-  URL.revokeObjectURL(session.analysisTimer.url);
-  session.analysisTimer = null;
+  analysisTimer?.stop(); analysisTimer?.destroy(); analysisTimer = null;
 }
 
 // ---------- Iniciar / detener ----------
 let statsTimer = null;
 async function startCoach() {
   try {
-    await capture.start(2);
+    await capture.start(1);
   } catch (err) {
     if (err.name !== "NotAllowedError") addFeed("error", "No se pudo capturar", err.message);
     return;
   }
-  session.startedAt = Date.now();
-  if (session.reported) {
-    // El partido anterior ya tiene reporte: arrancamos uno nuevo.
-    session.log = [];
-    session.moments = [];
-    session.reported = false;
+  if (session.reported || !session.startedAt) {
+    // Partido nuevo (el anterior ya tiene reporte o es el primero).
+    Object.assign(session, { notes: [], obs: [], log: [], moments: [], reported: false, startedAt: Date.now(), lastMomentAt: 0 });
     $("keyCount").textContent = 0;
+    $("feed").innerHTML = "";
+    resetNotebook();
     resetScoreboard();
   }
   document.body.classList.add("is-live");
@@ -251,17 +334,22 @@ async function startCoach() {
   $("statusBadge").textContent = "Capturando";
   $("statusBadge").classList.add("on");
   if (brain.ready) {
+    const p = plan();
     setAvatar("green", "Coach activo. ¡A jugar!");
-    addFeed("green", "Coach iniciado", `Análisis cada ${cfg.interval} s con ${brain.getLiveModel()}.`);
+    addFeed("green", "Coach iniciado", `Mira toda la cancha cada ${cfg.interval} s · Enfoque: ${FOCUS[p.focus].label} · Estilo: ${STYLES[p.style].label}.`);
+    speak("Coach activo. A jugar.", false, false);
   } else {
     setAvatar("yellow", "Solo captura: falta la API key");
-    addFeed("yellow", "Modo solo captura", "Cargá tu API key de Gemini en Configuración para activar los consejos.");
+    addFeed("yellow", "Modo solo captura", "Cargá tu API key de Gemini en Configuración para activar al coach.");
   }
   startAnalysisLoop();
   statsTimer = setInterval(() => {
     const s = capture.stats;
-    $("stats").textContent = `${s.fps.toFixed(1)} fps · ${s.ms.toFixed(1)} ms · ${s.width}x${s.height}`;
-    $("statFps").textContent = `${s.fps.toFixed(1)} fps`;
+    const ago = session.lastAnalysisAt ? Math.round((Date.now() - session.lastAnalysisAt) / 1000) : null;
+    $("stats").textContent = `${s.fps.toFixed(1)} fps · ${s.width}x${s.height}`;
+    $("clipInfo").textContent = ago == null
+      ? "Pantalla completa · 1 fotograma por segundo"
+      : `Último clip: hace ${ago} s · ${cfg.frames} fotogramas de los últimos ${cfg.interval} s`;
   }, 1000);
 }
 
@@ -270,15 +358,14 @@ function stopCoach(reason) {
   clearInterval(statsTimer);
   if (capture.active) capture.stop();
   document.body.classList.remove("is-live");
-  $("statFps").textContent = "—";
   $("previewEmpty").hidden = false;
   $("btnStart").hidden = false;
   $("btnStop").hidden = true;
   $("statusBadge").textContent = "Detenido";
   $("statusBadge").classList.remove("on");
-  $("stats").textContent = "— fps · — ms · —";
+  $("stats").textContent = "— fps · —";
   setAvatar("idle", "Coach detenido");
-  addFeed("idle", "Coach detenido", reason || `${session.moments.length} momentos guardados para el reporte.`);
+  addFeed("idle", "Coach detenido", reason || `${session.notes.length} notas y ${session.moments.length} momentos guardados para el reporte.`);
 }
 
 $("btnStart").onclick = startCoach;
@@ -286,10 +373,32 @@ $("btnStop").onclick = () => stopCoach();
 $("btnAnalyzeNow").onclick = () => { if (capture.active) analyzeLive(); else addFeed("yellow", "Primero iniciá el coach"); };
 $("btnMark").onclick = () => {
   if (!capture.active) return addFeed("yellow", "Primero iniciá el coach");
-  storeMoment(capture.snapshot(null, 1280, 0.8), true);
+  storeMoment(capture.snapshot(1280, 0.8), true);
   addFeed("yellow", "★ Momento marcado", "Se va a revisar en el reporte post-partido.");
 };
 $("chkAuto").onchange = () => { if (capture.active) startAnalysisLoop(); };
+
+// ---------- Plan del coach ----------
+function renderChips(containerId, options, key) {
+  const box = $(containerId);
+  box.innerHTML = "";
+  for (const [value, opt] of Object.entries(options)) {
+    const b = el("button", opt.label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(cfg[key] === value));
+    b.onclick = () => {
+      cfg[key] = value; save();
+      box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      if (capture.active) addFeed("idle", "Plan actualizado", `Enfoque: ${FOCUS[cfg.focus].label} · Estilo: ${STYLES[cfg.style].label} · Habla: ${VERBOSITY[cfg.verbosity].label}`);
+    };
+    box.append(b);
+  }
+}
+renderChips("planFocus", FOCUS, "focus");
+renderChips("planStyle", STYLES, "style");
+renderChips("planVerbosity", VERBOSITY, "verbosity");
+$("planTeam").value = cfg.team;
+$("planTeam").onchange = () => { cfg.team = $("planTeam").value; save(); };
 
 // ---------- Pestañas ----------
 document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
@@ -298,20 +407,20 @@ document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
 }));
 
 // ---------- Reportes ----------
-function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
 function list(items) { const ul = el("ul"); (items || []).forEach((i) => ul.append(el("li", i))); return ul; }
 function section(box, title, content) { box.append(el("h3", title)); box.append(typeof content === "string" ? el("p", content) : content); }
+const fallbackNote = (model) => addFeed("yellow", "Modelo saturado", `${model} no respondió; reintentando con ${DEFAULT_LIVE_MODEL}.`);
 
-async function withBusy(btn, fn) {
+async function withBusy(btn, fn, busyLabel = "Analizando…") {
   const label = btn.textContent;
-  btn.disabled = true; btn.textContent = "Analizando…";
-  try { await fn(); } catch (err) { addFeed("error", "Error del coach", err.message); }
+  btn.disabled = true; btn.textContent = busyLabel;
+  try { await fn(); } catch (err) { addFeed("error", "Error del coach", err.message); throw err; }
   finally { btn.disabled = false; btn.textContent = label; }
 }
 
 $("btnPre").onclick = () => withBusy($("btnPre"), async () => {
   if (!capture.active) throw new Error("Iniciá el coach y mostrá la plantilla rival en pantalla.");
-  const r = await brain.pre({ image: capture.snapshot(null, 1280, 0.85), onFallback: fallbackNote });
+  const r = await brain.pre({ image: capture.snapshot(1280, 0.85), ...plan(), onFallback: fallbackNote });
   const box = $("preReport"); box.innerHTML = "";
   section(box, "Rival", r.rival);
   if (r.amenazas?.length) section(box, "Amenazas", list(r.amenazas));
@@ -320,10 +429,10 @@ $("btnPre").onclick = () => withBusy($("btnPre"), async () => {
   section(box, "Plan de juego", r.plan_de_juego);
   if (r.ajustes_cruceta?.length) section(box, "Ajustes de cruceta", list(r.ajustes_cruceta));
   setAvatar("yellow", "Plan listo. Revisalo antes de arrancar.");
-});
+}).catch(() => {});
 
 $("btnPost").onclick = () => withBusy($("btnPost"), async () => {
-  if (!session.moments.length) throw new Error("No hay momentos guardados todavía.");
+  if (!session.moments.length && !session.notes.length) throw new Error("No hay notas ni momentos guardados todavía.");
   // Hasta 12 imágenes: todas las marcadas + muestras parejas del resto.
   const marked = session.moments.filter((m) => m.marked).slice(-8);
   const rest = session.moments.filter((m) => !m.marked);
@@ -331,11 +440,12 @@ $("btnPost").onclick = () => withBusy($("btnPost"), async () => {
   const step = rest.length / Math.max(1, n);
   const sampled = Array.from({ length: Math.min(n, rest.length) }, (_, i) => rest[Math.floor(i * step)]);
   const moments = [...sampled, ...marked].sort((a, b) => a.time.localeCompare(b.time));
-  const log = session.log.map((l) => `[${l.time}] ${l.estado}: ${l.frase} — ${l.detalle}`).join("\n");
-  const r = await brain.post({ moments, log, onFallback: fallbackNote });
+  const notebook = session.notes.map((x) => `[${x.time}] (${CAT_LABEL[x.cat] || x.cat}) ${x.text}`).join("\n");
+  const log = session.log.map((l) => `[${l.time}] ${l.estado}: ${l.frase}`).join("\n");
+  const r = await brain.post({ moments, notebook, log, ...plan(), onFallback: fallbackNote });
   const box = $("postReport"); box.innerHTML = "";
   const goal = el("div", null, "goal");
-  goal.append(el("b", "🎯 Objetivo para el próximo partido: "), document.createTextNode(r.objetivo_proximo_partido || "—"));
+  goal.append(el("b", "Objetivo para el próximo partido"), document.createTextNode(r.objetivo_proximo_partido || "—"));
   box.append(goal);
   section(box, "Resumen", r.resumen);
   (r.momentos || []).forEach((m) => {
@@ -350,13 +460,16 @@ $("btnPost").onclick = () => withBusy($("btnPost"), async () => {
     summary: r.resumen,
     goal: r.objetivo_proximo_partido || "",
     priorities: r.prioridades || [],
+    focus: cfg.focus,
+    style: cfg.style,
+    notes: session.notes.length,
     alerts: session.log.filter((l) => l.estado === "rojo").length,
     tips: session.log.length,
   });
   session.reported = true;
   renderHistory();
   setAvatar("green", "Reporte listo. Guardado en el historial.");
-});
+}).catch(() => {});
 
 // ---------- Historial ----------
 async function renderHistory() {
@@ -366,8 +479,9 @@ async function renderHistory() {
   for (const m of items) {
     const li = el("li");
     const date = new Date(m.date).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
-    li.append(el("span", `${date}${m.result ? " · " + m.result : ""} · ${m.tips} consejos · ${m.alerts} alertas rojas`, "h-date"));
-    li.append(el("span", `🎯 ${m.goal || "—"}`, "h-goal"));
+    const planTxt = m.focus ? ` · ${FOCUS[m.focus]?.label || m.focus} / ${STYLES[m.style]?.label || m.style}` : "";
+    li.append(el("span", `${date}${m.result ? " · " + m.result : ""}${planTxt} · ${m.tips} indicaciones · ${m.alerts} alertas`, "h-date"));
+    li.append(el("span", `Objetivo: ${m.goal || "—"}`, "h-goal"));
     li.append(el("span", m.summary || ""));
     ul.append(li);
   }
@@ -378,6 +492,64 @@ $("btnClearHistory").onclick = async () => {
   renderHistory();
 };
 
+// ---------- Entrenamiento: estudiar videos ----------
+const YT = /^(https?:\/\/)?(www\.|m\.)?(youtube\.com\/(watch\?v=|shorts\/|live\/)|youtu\.be\/)[\w-]{6,}/i;
+let pendingLessons = [];
+
+function lessonItem(l, { checkbox = false, onDelete } = {}) {
+  const li = el("li", null, "lesson");
+  if (checkbox) {
+    const cb = el("input"); cb.type = "checkbox"; cb.checked = true; li.append(cb);
+  } else {
+    const c = el("span", CAT_LABEL[l.categoria] || "General", "cat"); c.dataset.c = l.categoria; li.append(c);
+  }
+  const body = el("div", null, "body");
+  body.append(el("span", l.regla, "rule"), el("span", `Señal: ${l.senal_visual}`, "sub"), el("span", `Un pro: ${l.como_lo_hace_un_pro}`, "sub"));
+  li.append(body);
+  if (onDelete) {
+    const del = el("button", "✕", "del"); del.title = "Borrar de la memoria"; del.onclick = onDelete; li.append(del);
+  } else {
+    li.append(el("span"));
+  }
+  return li;
+}
+
+async function renderLessons() {
+  lessonsCache = await lessonsRepo.list();
+  $("lessonCount").textContent = lessonsCache.length;
+  const ul = $("lessonList"); ul.innerHTML = "";
+  if (!lessonsCache.length) {
+    ul.append(el("li", "Todavía no hay lecciones. Estudiá un video para empezar a entrenar al coach.", "empty"));
+    return;
+  }
+  for (const l of lessonsCache) ul.append(lessonItem(l, { onDelete: async () => { await lessonsRepo.remove(l.id); renderLessons(); } }));
+}
+
+$("btnTrain").onclick = () => withBusy($("btnTrain"), async () => {
+  const url = $("trainUrl").value.trim();
+  if (!YT.test(url)) throw new Error("Pegá un link de YouTube válido (youtube.com/watch?v=... o youtu.be/...).");
+  const from = $("trainFrom").value === "" ? null : +$("trainFrom").value;
+  const to = $("trainTo").value === "" ? null : +$("trainTo").value;
+  if (from != null && to != null && to <= from) throw new Error("El 'hasta' tiene que ser mayor que el 'desde'.");
+  const r = await brain.learnFromVideo({ url, startMin: from, endMin: to, focus: cfg.focus, onFallback: fallbackNote });
+  pendingLessons = r.lecciones || [];
+  const box = $("trainResult"); box.innerHTML = "";
+  section(box, "Qué vio el coach", r.resumen || "—");
+  if (!pendingLessons.length) { box.append(el("p", "No encontró lecciones nuevas en este video.", "muted")); return; }
+  const ul = el("ul", null, "lessons");
+  pendingLessons.forEach((l) => ul.append(lessonItem(l, { checkbox: true })));
+  box.append(el("h3", `Lecciones encontradas (${pendingLessons.length})`), ul);
+  const add = el("button", "Guardar seleccionadas en la memoria", "btn btn-primary btn-sm");
+  add.onclick = async () => {
+    const chosen = pendingLessons.filter((_, i) => ul.children[i].querySelector("input").checked);
+    await lessonsRepo.addMany(chosen.map((l) => ({ ...l, source: url })));
+    box.innerHTML = "";
+    box.append(el("p", `Listo: ${chosen.length} lecciones guardadas. El coach las va a usar en vivo, en el pre y en el post-partido.`, "muted"));
+    renderLessons();
+  };
+  box.append(add);
+}, "Estudiando video…").catch(() => {});
+
 // ---------- Avatar flotante (Document Picture-in-Picture) ----------
 $("btnPip").onclick = async () => {
   if (!("documentPictureInPicture" in window)) {
@@ -385,51 +557,50 @@ $("btnPip").onclick = async () => {
     return;
   }
   if (documentPictureInPicture.window) { documentPictureInPicture.window.close(); return; }
-  const pip = await documentPictureInPicture.requestWindow({ width: 280, height: 210 });
-  const link = pip.document.createElement("link");
-  link.rel = "stylesheet"; link.href = new URL("styles.css", location.href).href;
-  pip.document.head.append(link);
+  const pip = await documentPictureInPicture.requestWindow({ width: 300, height: 260 });
+  for (const href of [...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.href)) {
+    const link = pip.document.createElement("link");
+    link.rel = "stylesheet"; link.href = href;
+    pip.document.head.append(link);
+  }
   pip.document.body.className = "pip";
   pip.document.body.append(avatar);
   pip.addEventListener("pagehide", () => $("avatarSlot").append(avatar));
 };
 
-// ---------- Diálogo de configuración ----------
+// ---------- Configuración ----------
 const dlg = $("settings");
 function fillSettings() {
   $("cfgKey").value = cfg.key;
   $("cfgLiveModel").value = brain.getLiveModel();
   $("cfgReportModel").value = brain.getReportModel();
   $("cfgInterval").value = cfg.interval;
-  $("cfgCooldown").value = cfg.cooldown;
+  $("cfgFrames").value = cfg.frames;
   $("cfgVoice").checked = cfg.voice;
-  $("cfgFull").checked = cfg.full;
   $("cfgMeta").value = cfg.meta || defaultMeta;
   $("metaError").textContent = "";
 }
 $("btnSettings").onclick = () => { fillSettings(); dlg.showModal(); };
 $("btnMetaReset").onclick = () => { $("cfgMeta").value = defaultMeta; };
-$("btnTestVoice").onclick = () => { const v = cfg.voice; cfg.voice = true; session.lastSpeak = 0; speak("Cuidado con sacar a los centrales"); cfg.voice = v; };
+$("btnTestVoice").onclick = () => speak("Cuidado con sacar a los centrales", false, true);
 $("btnSave").onclick = (e) => {
-  try { JSON.parse($("cfgMeta").value); } catch { e.preventDefault(); $("metaError").textContent = "El JSON de la meta no es válido."; return; }
+  try { JSON.parse($("cfgMeta").value); } catch { e.preventDefault(); $("metaError").textContent = "El JSON de la base de conocimiento no es válido."; return; }
   cfg.key = $("cfgKey").value.trim();
   cfg.liveModel = $("cfgLiveModel").value.trim() || DEFAULT_LIVE_MODEL;
   cfg.reportModel = $("cfgReportModel").value.trim() || DEFAULT_REPORT_MODEL;
-  cfg.interval = Math.min(120, Math.max(5, +$("cfgInterval").value || 15));
-  cfg.cooldown = Math.min(120, Math.max(5, +$("cfgCooldown").value || 25));
+  cfg.interval = Math.min(60, Math.max(4, +$("cfgInterval").value || 6));
+  cfg.frames = Math.min(6, Math.max(2, +$("cfgFrames").value || 4));
   cfg.voice = $("cfgVoice").checked;
-  cfg.full = $("cfgFull").checked;
   cfg.meta = $("cfgMeta").value.trim() === defaultMeta.trim() ? "" : $("cfgMeta").value;
   save();
   if (capture.active) startAnalysisLoop();
-  addFeed("green", "Configuración guardada", brain.ready ? "Consejos con IA activados." : "Sin API key: solo captura.");
+  addFeed("green", "Configuración guardada", brain.ready ? "Coach con IA activado." : "Sin API key: solo captura.");
 };
 
 // ---------- Inicio ----------
 (async () => {
-  try { defaultMeta = JSON.stringify(await (await fetch("meta_actual.json")).json(), null, 2); } catch {}
-  delete cfg.model; // configuración vieja de un solo modelo
-  renderRegions();
+  try { defaultMeta = JSON.stringify(await (await fetch("meta_actual.json", { cache: "no-cache" })).json(), null, 2); } catch {}
   renderHistory();
-  if (!brain.ready) addFeed("yellow", "Configurá tu API key", "Tocá ⚙ Configuración para pegar tu API key de Gemini. Sin key igual podés probar la captura.");
+  renderLessons();
+  if (!brain.ready) addFeed("yellow", "Configurá tu API key", "Tocá el engranaje (Configuración) para pegar tu API key de Gemini. Sin key igual podés probar la captura.");
 })();

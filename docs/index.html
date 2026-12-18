@@ -36,6 +36,7 @@
       <button class="tab" data-tab="pre"><span class="idx">02</span>Pre-partido</button>
       <button class="tab" data-tab="post"><span class="idx">03</span>Post-partido</button>
       <button class="tab" data-tab="history"><span class="idx">04</span>Historial</button>
+      <button class="tab" data-tab="train"><span class="idx">05</span>Entrenamiento</button>
     </nav>
 
     <div class="top-actions">
@@ -63,8 +64,12 @@
       <span class="tile-value" id="statMinute">—</span>
     </div>
     <div class="tile">
-      <span class="tile-label">Consejos</span>
+      <span class="tile-label">Indicaciones</span>
       <span class="tile-value" id="statTips">0</span>
+    </div>
+    <div class="tile">
+      <span class="tile-label">Notas</span>
+      <span class="tile-value" id="statNotes">0</span>
     </div>
     <div class="tile tile-alert">
       <span class="tile-label">Alertas rojas</span>
@@ -74,14 +79,11 @@
       <span class="tile-label">Respuesta IA</span>
       <span class="tile-value" id="statLatency">—</span>
     </div>
-    <div class="tile">
-      <span class="tile-label">Captura</span>
-      <span class="tile-value" id="statFps">—</span>
-    </div>
   </section>
 
   <main class="layout">
-    <!-- ===== Columna izquierda: transmisión ===== -->
+    <!-- ===== Columna izquierda: transmisión y libreta ===== -->
+    <div class="main-col">
     <section class="panel panel-broadcast">
       <div class="panel-head">
         <h2><span class="live-dot"></span>Transmisión</h2>
@@ -90,34 +92,39 @@
 
       <div class="screen" id="previewWrap">
         <video id="preview" autoplay muted playsinline></video>
-        <div class="regions-layer" id="regionsLayer"></div>
         <span class="corner c-tl"></span><span class="corner c-tr"></span>
         <span class="corner c-bl"></span><span class="corner c-br"></span>
         <div class="screen-empty" id="previewEmpty">
           <div class="play-ring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>
           <h3>Listo para el saque inicial</h3>
           <p>Tocá <strong>Iniciar coach</strong> y elegí la pantalla o la ventana del juego.</p>
-          <p class="muted small">Captura pasiva, igual que compartir pantalla en Meet o Discord. No toca el juego.</p>
+          <p class="muted small">El coach mira toda la cancha, anota lo que pasa y te habla durante el partido. La captura es pasiva: no toca el juego.</p>
         </div>
       </div>
 
-      <div class="calib">
-        <span class="label">Zonas</span>
-        <div class="seg" id="regionPicker">
-          <label data-r="marcador"><input type="radio" name="region" value="marcador" checked>Marcador</label>
-          <label data-r="radar"><input type="radio" name="region" value="radar">Radar</label>
-          <label data-r="energia"><input type="radio" name="region" value="energia">Energía</label>
-        </div>
-        <span class="muted small">Elegí una y arrastrá sobre la transmisión</span>
-        <button id="btnResetRegions" class="btn btn-ghost btn-sm">Restablecer</button>
+      <div class="filmstrip-head">
+        <span class="label">Lo que ve el coach</span>
+        <span class="muted small" id="clipInfo">Pantalla completa · 1 fotograma por segundo</span>
       </div>
-
-      <div class="crops">
-        <figure data-r="marcador"><figcaption>Marcador</figcaption><canvas id="crop-marcador"></canvas></figure>
-        <figure data-r="radar"><figcaption>Radar</figcaption><canvas id="crop-radar"></canvas></figure>
-        <figure data-r="energia"><figcaption>Energía</figcaption><canvas id="crop-energia"></canvas></figure>
+      <div class="filmstrip" id="filmstrip">
+        <figure><img alt=""><figcaption>—</figcaption></figure>
+        <figure><img alt=""><figcaption>—</figcaption></figure>
+        <figure><img alt=""><figcaption>—</figcaption></figure>
+        <figure><img alt=""><figcaption>—</figcaption></figure>
       </div>
     </section>
+
+    <section class="panel panel-notebook">
+      <div class="panel-head">
+        <h2>Libreta del coach</h2>
+        <label class="switch"><input type="checkbox" id="chkObs" checked><span></span>Ver observaciones</label>
+      </div>
+      <ul class="notebook" id="notebook">
+        <li class="empty muted">Cuando arranque el partido, el coach va a anotar acá lo que ve: patrones del rival, tus aciertos y tus vicios.</li>
+      </ul>
+    </section>
+
+    </div>
 
     <!-- ===== Columna derecha: coach ===== -->
     <aside class="side">
@@ -145,11 +152,33 @@
         </div>
       </section>
 
+      <section class="panel panel-plan">
+        <div class="panel-head"><h2>Plan del coach</h2><span class="muted small">Se aplica al instante</span></div>
+        <div class="plan-group">
+          <span class="label">Enfoque</span>
+          <div class="chips" id="planFocus"></div>
+        </div>
+        <div class="plan-group">
+          <span class="label">Estilo de juego</span>
+          <div class="chips" id="planStyle"></div>
+        </div>
+        <div class="plan-row">
+          <div class="plan-group">
+            <span class="label">Cuánto habla</span>
+            <div class="chips chips-seg" id="planVerbosity"></div>
+          </div>
+          <label class="plan-group">
+            <span class="label">Tu equipo (opcional)</span>
+            <input type="text" id="planTeam" placeholder="Ej.: camiseta blanca" maxlength="40">
+          </label>
+        </div>
+      </section>
+
       <section class="panel panel-mode">
         <!-- En vivo -->
         <div class="tab-panel" data-panel="live">
           <div class="panel-head">
-            <h2>En vivo</h2>
+            <h2>Indicaciones</h2>
             <label class="switch"><input type="checkbox" id="chkAuto" checked><span></span>Automático</label>
           </div>
           <div class="row">
@@ -183,6 +212,34 @@
           </div>
           <ul class="history" id="history"></ul>
         </div>
+
+        <!-- Entrenamiento -->
+        <div class="tab-panel" data-panel="train" hidden>
+          <div class="panel-head"><h2>Entrenamiento</h2><span class="chip"><span id="lessonCount">0</span> lecciones</span></div>
+          <p class="muted">Pegá un link de YouTube de un partido pro, un análisis táctico o un tutorial de FC 27. El coach lo mira, saca lecciones y vos elegís cuáles guardar en su memoria.</p>
+          <div class="train-form">
+            <label class="plan-group"><span class="label">Link de YouTube</span>
+              <input type="url" id="trainUrl" placeholder="https://www.youtube.com/watch?v=...">
+            </label>
+            <div class="plan-row train-row">
+              <label class="plan-group"><span class="label">Desde (min)</span><input type="number" id="trainFrom" min="0" step="0.5" placeholder="0"></label>
+              <label class="plan-group"><span class="label">Hasta (min)</span><input type="number" id="trainTo" min="0" step="0.5" placeholder="10"></label>
+              <button id="btnTrain" class="btn btn-primary btn-sm">Estudiar video</button>
+            </div>
+            <small class="muted">Usa el enfoque elegido en el Plan del coach. Conviene tramos de hasta 10-15 minutos para no gastar el límite gratis.</small>
+            <div class="search-links">
+              <span class="label">Buscar videos</span>
+              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+pro+gameplay+FUT+Champions">Partidos pro</a>
+              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+how+to+defend+tutorial">Defensa</a>
+              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+attacking+tips+tutorial">Ataque</a>
+              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+best+tactics+formation+explained">Tácticas</a>
+              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+gameplay+analisis+tactico">En español</a>
+            </div>
+          </div>
+          <div class="report" id="trainResult"></div>
+          <h3 class="mem-title">Memoria del coach</h3>
+          <ul class="lessons" id="lessonList"></ul>
+        </div>
       </section>
     </aside>
   </main>
@@ -212,15 +269,16 @@
       </div>
       <small class="muted">En vivo conviene Flash-Lite (1-2 s). Si el modelo de reportes está saturado, se usa Flash-Lite como respaldo.</small>
       <div class="two">
-        <label>Análisis cada (segundos)
-          <input type="number" id="cfgInterval" min="5" max="120">
+        <label>Analizar cada (segundos)
+          <input type="number" id="cfgInterval" min="4" max="60">
+          <small>Menos segundos = más en tiempo real, pero gasta más rápido el límite diario gratis. Recomendado: 6.</small>
         </label>
-        <label>Pausa entre frases de voz (s)
-          <input type="number" id="cfgCooldown" min="5" max="120">
+        <label>Fotogramas por análisis
+          <input type="number" id="cfgFrames" min="2" max="6">
+          <small>Cuántas imágenes de los últimos segundos ve en cada análisis. Recomendado: 4.</small>
         </label>
       </div>
       <label class="switch"><input type="checkbox" id="cfgVoice"><span></span>Voz del coach</label>
-      <label class="switch"><input type="checkbox" id="cfgFull"><span></span>Enviar también la pantalla completa (reducida)</label>
       <label>Meta actual (JSON editable, se inyecta en el prompt)
         <textarea id="cfgMeta" rows="9" spellcheck="false"></textarea>
         <small id="metaError" class="error"></small>

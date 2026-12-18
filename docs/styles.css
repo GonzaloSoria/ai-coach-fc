@@ -208,48 +208,86 @@ body.is-live .live-dot { background: var(--red); box-shadow: 0 0 10px var(--red)
 }
 .play-ring svg { width: 30px; height: 30px; fill: var(--lime); margin-left: 4px; }
 
-.regions-layer { position: absolute; inset: 0; cursor: crosshair; z-index: 1; }
-.region-box {
-  --rc: var(--blue);
-  position: absolute; border: 2px solid var(--rc); background: color-mix(in srgb, var(--rc) 9%, transparent);
-  pointer-events: none; font: 700 11px var(--display); letter-spacing: .12em; text-transform: uppercase;
+/* Tira de fotogramas: lo que ve el coach */
+.filmstrip-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 10px; flex-wrap: wrap; }
+.filmstrip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.filmstrip figure {
+  position: relative; margin: 0; aspect-ratio: 16 / 9; background: #03050a; border: 1px solid var(--line); overflow: hidden;
 }
-.region-box span {
-  position: absolute; bottom: 100%; left: -2px; margin-bottom: 2px;
-  background: var(--rc); color: #04060c; padding: 1px 6px; line-height: 1.3; white-space: nowrap;
+.filmstrip img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .3s; }
+.filmstrip img[src] { opacity: 1; }
+.filmstrip figcaption {
+  position: absolute; left: 0; bottom: 0; padding: 2px 7px; font: 11px var(--mono);
+  background: rgba(4,6,12,.8); color: var(--muted);
 }
-/* Zonas pegadas al borde superior: etiqueta debajo, para no tapar lo que tiene que leer la IA */
-.region-box.label-below span { bottom: auto; top: 100%; margin: 2px 0 0; }
-body:not(.is-live) .regions-layer { display: none; }
-.region-box[data-r="radar"] { --rc: var(--green); }
-.region-box[data-r="energia"] { --rc: var(--yellow); }
-.region-box.active { border-style: dashed; box-shadow: 0 0 0 9999px rgba(0,0,0,.25); }
+.filmstrip figure:last-child { border-color: rgba(200,255,46,.6); }
+.filmstrip figure:last-child figcaption { color: var(--lime); }
+.filmstrip.sending figure { animation: scan 1s ease-in-out infinite; }
+@keyframes scan { 50% { border-color: var(--teal); } }
 
-.calib { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 14px 0; }
-.seg { display: inline-flex; gap: 4px; }
-.seg label {
-  --rc: var(--blue);
+/* Libreta del coach */
+.main-col { display: grid; gap: 20px; align-content: start; min-width: 0; }
+.notebook { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 360px; overflow: auto; }
+.notebook li { display: grid; grid-template-columns: 52px 96px 1fr; gap: 10px; align-items: baseline; padding: 7px 10px; background: rgba(255,255,255,.02); }
+.notebook li.empty { display: block; background: none; padding: 4px 0; }
+.notebook li.obs { color: var(--muted); font-size: 13.5px; background: none; padding: 4px 10px; }
+.notebook li.note { border-left: 3px solid var(--teal); background: rgba(23,227,198,.05); }
+.notebook li.note .txt { font-weight: 600; }
+.notebook.hide-obs li.obs { display: none; }
+.notebook .min { font: 12px var(--mono); color: var(--muted); }
+.cat {
+  --cc: var(--idle);
+  justify-self: start; font: 700 11px var(--display); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--cc); border: 1px solid color-mix(in srgb, var(--cc) 50%, transparent); padding: 1px 7px;
+}
+.cat[data-c="ataque"] { --cc: var(--lime); }
+.cat[data-c="defensa"] { --cc: var(--blue); }
+.cat[data-c="transicion"] { --cc: var(--teal); }
+.cat[data-c="gestion"] { --cc: var(--yellow); }
+.cat[data-c="pausa"] { --cc: var(--idle); }
+
+/* Entrenamiento */
+.train-form { display: grid; gap: 12px; }
+.train-row { grid-template-columns: 1fr 1fr auto; }
+.train-form input {
+  font: 14px var(--body); color: var(--text); background: #060a13; border: 1px solid var(--line-2);
+  padding: 8px 10px; outline: none; width: 100%;
+}
+.train-form input:focus { border-color: var(--lime); }
+.search-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.search-links a { font: 600 13px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--teal); text-decoration: none; }
+.search-links a:hover { color: var(--lime); }
+.mem-title { font-size: 13px; letter-spacing: .16em; color: var(--muted); margin: 18px 0 8px; }
+.lessons { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; max-height: 380px; overflow: auto; }
+.lesson { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; background: rgba(255,255,255,.03); border-left: 3px solid var(--teal); padding: 9px 11px; font-size: 14px; }
+.lesson .body { display: grid; gap: 3px; }
+.lesson .rule { font-weight: 600; }
+.lesson .sub { color: var(--muted); font-size: 13px; }
+.lesson input[type=checkbox] { margin-top: 3px; accent-color: var(--lime); }
+.lesson .del { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0 4px; }
+.lesson .del:hover { color: var(--red); }
+.lessons .empty { color: var(--muted); font-size: 14px; }
+
+/* Plan del coach */
+.panel-plan { display: grid; gap: 14px; }
+.panel-plan .panel-head { margin-bottom: 0; }
+.plan-group { display: grid; gap: 7px; min-width: 0; }
+.plan-row { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: end; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button {
   font: 700 13px var(--display); letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
-  padding: 6px 14px; cursor: pointer; background: rgba(255,255,255,.03);
+  background: rgba(255,255,255,.04); border: 0; padding: 7px 12px; cursor: pointer;
   clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  transition: color .15s, background .15s;
 }
-.seg label[data-r="radar"] { --rc: var(--green); }
-.seg label[data-r="energia"] { --rc: var(--yellow); }
-.seg input { display: none; }
-.seg label:has(input:checked) { color: #04060c; background: var(--rc); }
-
-.crops { display: grid; grid-template-columns: 1fr 1.35fr 1fr; gap: 12px; }
-.crops figure {
-  --rc: var(--blue);
-  margin: 0; background: #03050a; border: 1px solid var(--line); border-top: 2px solid var(--rc);
+.chips button:hover { color: var(--text); background: rgba(255,255,255,.08); }
+.chips button[aria-pressed="true"] { color: #04060c; background: var(--grad); }
+.chips-seg { flex-wrap: nowrap; }
+.panel-plan input[type=text] {
+  font: 14px var(--body); color: var(--text); background: #060a13; border: 1px solid var(--line-2);
+  padding: 8px 10px; outline: none; width: 100%;
 }
-.crops figure[data-r="radar"] { --rc: var(--green); }
-.crops figure[data-r="energia"] { --rc: var(--yellow); }
-.crops figcaption {
-  font: 700 12px var(--display); letter-spacing: .14em; text-transform: uppercase; color: var(--rc);
-  padding: 6px 10px; border-bottom: 1px solid var(--line);
-}
-.crops canvas { width: 100%; height: 118px; object-fit: contain; display: block; padding: 6px; }
+.panel-plan input[type=text]:focus { border-color: var(--lime); }
 
 /* ---------- Tarjeta del coach ---------- */
 .coach-card {
@@ -331,6 +369,7 @@ body:not(.is-live) .regions-layer { display: none; }
 .report { margin-top: 16px; display: grid; gap: 12px; }
 .report h3 { font-size: 13px; letter-spacing: .16em; color: var(--teal); margin-top: 4px; }
 .report ul { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.report ul.lessons { padding-left: 0; }
 .moment { background: rgba(255,255,255,.03); border-left: 3px solid var(--teal); padding: 11px 13px; display: grid; gap: 5px; font-size: 14px; }
 .moment b { font: 700 16px var(--display); letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
 .goal {
@@ -375,10 +414,13 @@ body.pip .avatar-emblem { width: 96px; height: 96px; }
 body.pip .avatar-text { font-size: 20px; max-width: 260px; min-height: 0; }
 
 @media (max-width: 640px) {
+  .filmstrip { grid-template-columns: repeat(2, 1fr); }
+  .plan-row, .train-row { grid-template-columns: 1fr; }
+  .notebook li { grid-template-columns: 44px 1fr; }
+  .notebook li .cat { display: none; }
   .topbar { padding: 0 14px; gap: 10px; }
   .brand-text small, .status { display: none; }
   .scoreboard, .layout { padding-left: 14px; padding-right: 14px; }
   .scoreboard { grid-template-columns: repeat(2, 1fr); }
   .two { grid-template-columns: 1fr; }
-  .crops { grid-template-columns: 1fr; }
 }

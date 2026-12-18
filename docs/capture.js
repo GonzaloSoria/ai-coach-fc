@@ -1,15 +1,12 @@
-// Módulo de captura: compartir pantalla pasivo (getDisplayMedia) + recortes por zonas.
+// Módulo de captura: compartir pantalla pasivo (getDisplayMedia) de la pantalla completa.
 // No toca el proceso del juego: es lo mismo que compartir pantalla en Meet o Discord.
-
-export const DEFAULT_REGIONS = {
-  marcador: { x: 0.02, y: 0.02, w: 0.22, h: 0.07 },
-  radar:    { x: 0.36, y: 0.80, w: 0.28, h: 0.18 },
-  energia:  { x: 0.30, y: 0.55, w: 0.40, h: 0.30 },
-};
+//
+// Toma 1 fotograma por segundo de TODA la pantalla, lo reduce y lo guarda en un búfer
+// circular. El coach analiza mini-clips con los últimos fotogramas para ver el movimiento.
 
 // Temporizador en un Web Worker: el navegador frena mucho menos los timers de un worker
 // cuando la pestaña queda en segundo plano (mientras jugás).
-function createWorkerTimer() {
+export function createWorkerTimer() {
   const src = `let id=null;onmessage=e=>{clearInterval(id);if(e.data>0)id=setInterval(()=>postMessage(0),e.data)}`;
   const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
   const worker = new Worker(url);
@@ -21,24 +18,27 @@ function createWorkerTimer() {
 }
 
 export class ScreenCapture {
-  constructor({ video, regions, onTick, onEnded }) {
+  constructor({ video, frameWidth = 960, quality = 0.6, bufferSize = 30, onFrame, onEnded }) {
     this.video = video;
-    this.regions = regions;
-    this.onTick = onTick;
+    this.frameWidth = frameWidth;
+    this.quality = quality;
+    this.bufferSize = bufferSize;
+    this.onFrame = onFrame;
     this.onEnded = onEnded;
     this.stream = null;
     this.track = null;
     this.imageCapture = null;
     this.timer = null;
     this.busy = false;
-    this.lastFrame = null; // ImageBitmap o el elemento <video>
+    this.buffer = []; // [{ t, b64 }]
+    this.canvas = document.createElement("canvas");
     this.stats = { fps: 0, ms: 0, width: 0, height: 0 };
     this._ticks = [];
   }
 
   get active() { return !!this.track && this.track.readyState === "live"; }
 
-  async start(fps = 2) {
+  async start(fps = 1) {
     if (!navigator.mediaDevices?.getDisplayMedia) {
       throw new Error("Este navegador no permite capturar la pantalla. Usá Chrome o Edge en la PC.");
     }
@@ -52,11 +52,12 @@ export class ScreenCapture {
     this.track.addEventListener("ended", () => { this.stop(); this.onEnded?.(); });
     this.video.srcObject = this.stream;
     await this.video.play().catch(() => {});
-    // ImageCapture sigue entregando frames aunque la pestaña no esté visible.
+    // ImageCapture sigue entregando fotogramas aunque la pestaña no esté visible.
     if ("ImageCapture" in window) this.imageCapture = new ImageCapture(this.track);
-
+    this.buffer = [];
     this.timer = createWorkerTimer();
     this.timer.start(Math.round(1000 / fps), () => this._tick());
+    this._tick();
   }
 
   stop() {
@@ -64,8 +65,6 @@ export class ScreenCapture {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null; this.track = null; this.imageCapture = null;
     this.video.srcObject = null;
-    if (this.lastFrame?.close) this.lastFrame.close();
-    this.lastFrame = null;
   }
 
   async _grab() {
@@ -75,6 +74,17 @@ export class ScreenCapture {
     return this.video.videoWidth ? this.video : null;
   }
 
+  // Dibuja el fotograma completo reducido a maxW y devuelve JPEG en base64 (sin "data:").
+  _encode(frame, maxW, quality) {
+    const fw = frame.width || frame.videoWidth, fh = frame.height || frame.videoHeight;
+    const scale = Math.min(1, maxW / fw);
+    const w = Math.round(fw * scale), h = Math.round(fh * scale);
+    const c = this.canvas;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    c.getContext("2d").drawImage(frame, 0, 0, w, h);
+    return c.toDataURL("image/jpeg", quality).split(",")[1];
+  }
+
   async _tick() {
     if (this.busy || !this.active) return;
     this.busy = true;
@@ -82,41 +92,40 @@ export class ScreenCapture {
     try {
       const frame = await this._grab();
       if (!frame) return;
-      if (this.lastFrame?.close && this.lastFrame !== frame) this.lastFrame.close();
-      this.lastFrame = frame;
-      const w = frame.width || frame.videoWidth;
-      const h = frame.height || frame.videoHeight;
-      this.stats.width = w; this.stats.height = h;
-      this.onTick?.(frame, w, h);
+      this.stats.width = frame.width || frame.videoWidth;
+      this.stats.height = frame.height || frame.videoHeight;
+      const b64 = this._encode(frame, this.frameWidth, this.quality);
+      this._lastFrame?.close?.();
+      this._lastFrame = frame;
+      this.buffer.push({ t: Date.now(), b64 });
+      if (this.buffer.length > this.bufferSize) this.buffer.shift();
+      this.onFrame?.(this.buffer[this.buffer.length - 1]);
     } finally {
       const now = performance.now();
       this.stats.ms = now - t0;
       this._ticks.push(now);
-      while (this._ticks.length && now - this._ticks[0] > 3000) this._ticks.shift();
-      this.stats.fps = this._ticks.length / 3;
+      while (this._ticks.length && now - this._ticks[0] > 5000) this._ticks.shift();
+      this.stats.fps = this._ticks.length / 5;
       this.busy = false;
     }
   }
 
-  // Dibuja una zona del frame en un canvas (tamaño máximo maxW).
-  static drawRegion(frame, fw, fh, r, canvas, maxW = 640) {
-    const sx = Math.round(r.x * fw), sy = Math.round(r.y * fh);
-    const sw = Math.max(1, Math.round(r.w * fw)), sh = Math.max(1, Math.round(r.h * fh));
-    const scale = Math.min(1, maxW / sw);
-    const dw = Math.round(sw * scale), dh = Math.round(sh * scale);
-    if (canvas.width !== dw || canvas.height !== dh) { canvas.width = dw; canvas.height = dh; }
-    canvas.getContext("2d").drawImage(frame, sx, sy, sw, sh, 0, 0, dw, dh);
-    return canvas;
+  // Devuelve hasta n fotogramas repartidos en los últimos spanMs (del más viejo al más nuevo).
+  clip(n = 4, spanMs = 6000) {
+    const now = Date.now();
+    const recent = this.buffer.filter((f) => now - f.t <= spanMs + 500);
+    if (recent.length <= n) return recent;
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(recent[Math.round((i * (recent.length - 1)) / (n - 1))]);
+    return out;
   }
 
-  // Devuelve un JPEG en base64 (sin el prefijo data:) de una zona o del frame completo.
-  snapshot(region = null, maxW = 768, quality = 0.75) {
-    const f = this.lastFrame;
-    if (!f) return null;
-    const fw = f.width || f.videoWidth, fh = f.height || f.videoHeight;
-    const r = region || { x: 0, y: 0, w: 1, h: 1 };
-    const c = document.createElement("canvas");
-    ScreenCapture.drawRegion(f, fw, fh, r, c, maxW);
-    return c.toDataURL("image/jpeg", quality).split(",")[1];
+  latest() { return this.buffer[this.buffer.length - 1] || null; }
+
+  // Fotograma actual a mayor resolución (para pre-partido o momentos marcados).
+  snapshot(maxW = 1280, quality = 0.8) {
+    const f = this._lastFrame;
+    if (!f) return this.latest()?.b64 || null;
+    try { return this._encode(f, maxW, quality); } catch { return this.latest()?.b64 || null; }
   }
 }
