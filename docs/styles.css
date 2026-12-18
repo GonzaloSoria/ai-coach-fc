@@ -145,6 +145,15 @@ h2 { font-size: 15px; }
 .moment { background: var(--panel-2); border-radius: 8px; padding: 10px; display: grid; gap: 4px; }
 .moment b { color: var(--accent); }
 
+/* Historial */
+.history { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow: auto; }
+.history li { background: var(--panel-2); border-radius: 8px; padding: 10px; display: grid; gap: 4px; }
+.history .h-date { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); }
+.history .h-goal { color: var(--accent); font-weight: 600; }
+.goal { background: rgba(63,185,80,.1); border: 1px solid var(--green); border-radius: 8px; padding: 10px; }
+.goal b { color: var(--green); }
+.settings-form a { color: var(--accent); }
+
 /* Configuración */
 dialog {
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);

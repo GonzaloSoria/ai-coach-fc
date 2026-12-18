@@ -25,12 +25,14 @@ El script guarda una captura completa, recortes de ejemplo (marcador, radar y en
 
 La carpeta `docs/` tiene la versión web, que se publica con GitHub Pages. Se usa desde **Chrome o Edge en la PC**:
 
-1. Abrí la página y tocá **⚙ Configuración** para pegar tu API key de Gemini (se guarda solo en tu navegador). Sin key funciona en modo solo captura.
+1. Abrí la página y tocá **⚙ Configuración** para pegar tu API key de Gemini (se guarda solo en tu navegador). Se saca gratis en https://aistudio.google.com/apikey, sin facturación. Sin key funciona en modo solo captura.
 2. Tocá **▶ Iniciar coach** y elegí la pantalla o la ventana del FC.
 3. Ajustá las zonas (marcador, radar, energía) arrastrando sobre la vista previa.
 4. **⧉ Avatar flotante** abre una ventanita siempre visible con el coach.
 
-Pestañas: **En vivo** (consejos cada N segundos, con voz), **Pre-partido** (analiza la plantilla rival) y **Post-partido** (reporte de los momentos guardados).
+Pestañas: **En vivo** (consejos cada N segundos, con voz), **Pre-partido** (analiza la plantilla rival), **Post-partido** (reporte de los momentos guardados, con un objetivo para el próximo partido) e **Historial** (partidos analizados, guardados en el navegador).
+
+Modelos: en vivo se usa `gemini-flash-lite-latest` (responde en 1-2 s) y para los reportes `gemini-flash-latest`, con Flash-Lite como respaldo si está saturado. Se pueden cambiar en Configuración.
 
 Para probarla en tu PC sin publicarla:
 

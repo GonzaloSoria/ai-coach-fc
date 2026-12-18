@@ -74,6 +74,7 @@
         <button class="tab active" data-tab="live">En vivo</button>
         <button class="tab" data-tab="pre">Pre-partido</button>
         <button class="tab" data-tab="post">Post-partido</button>
+        <button class="tab" data-tab="history">Historial</button>
       </div>
 
       <div class="tab-panel" data-panel="live">
@@ -96,6 +97,14 @@
         <button id="btnPost" class="btn btn-sm">Generar reporte</button>
         <div class="report" id="postReport"></div>
       </div>
+
+      <div class="tab-panel" data-panel="history" hidden>
+        <div class="row">
+          <span class="muted">Partidos analizados (guardados en este navegador)</span>
+          <button id="btnClearHistory" class="btn btn-ghost btn-sm">Borrar historial</button>
+        </div>
+        <ul class="history" id="history"></ul>
+      </div>
     </section>
   </main>
 
@@ -105,12 +114,17 @@
       <h2>Configuración</h2>
       <label>API key de Gemini
         <input type="password" id="cfgKey" placeholder="AIza..." autocomplete="off">
-        <small>Se guarda solo en este navegador. Conseguila gratis en Google AI Studio.</small>
+        <small>Se guarda solo en este navegador. Sacala gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (no hace falta facturación).</small>
       </label>
-      <label>Modelo
-        <input type="text" id="cfgModel">
-        <small>Un modelo Flash de Gemini. Si da error 404, revisá el nombre.</small>
-      </label>
+      <div class="two">
+        <label>Modelo en vivo (rápido)
+          <input type="text" id="cfgLiveModel">
+        </label>
+        <label>Modelo para reportes
+          <input type="text" id="cfgReportModel">
+        </label>
+      </div>
+      <small class="muted">En vivo conviene Flash-Lite (1-2 s). Si el modelo de reportes está saturado, se usa Flash-Lite como respaldo.</small>
       <div class="two">
         <label>Análisis cada (segundos)
           <input type="number" id="cfgInterval" min="5" max="120">

@@ -1,5 +1,6 @@
 import { ScreenCapture, DEFAULT_REGIONS } from "./capture.js";
-import { CoachBrain } from "./brain.js";
+import { CoachBrain, DEFAULT_LIVE_MODEL, DEFAULT_REPORT_MODEL } from "./brain.js";
+import { historyRepo } from "./storage.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "aicoachfc.v1";
@@ -11,7 +12,8 @@ let defaultMeta = "{}";
 const cfg = Object.assign(
   {
     key: "",
-    model: "gemini-flash-latest",
+    liveModel: DEFAULT_LIVE_MODEL,
+    reportModel: DEFAULT_REPORT_MODEL,
     interval: 15,
     cooldown: 25,
     voice: true,
@@ -29,7 +31,8 @@ const session = { moments: [], log: [], startedAt: 0, inFlight: false, lastSpeak
 // ---------- Módulos ----------
 const brain = new CoachBrain({
   getKey: () => cfg.key.trim(),
-  getModel: () => cfg.model.trim() || "gemini-flash-latest",
+  getLiveModel: () => cfg.liveModel?.trim() || DEFAULT_LIVE_MODEL,
+  getReportModel: () => cfg.reportModel?.trim() || DEFAULT_REPORT_MODEL,
   getMeta: () => cfg.meta || defaultMeta,
 });
 
@@ -158,7 +161,7 @@ async function analyzeLive() {
       ["Zona del jugador controlado (barra de energía):", capture.snapshot(cfg.regions.energia, 640)],
     ];
     if (cfg.full) images.push(["Pantalla completa (reducida):", full]);
-    const r = await brain.live({ images, history: historyText() });
+    const r = await brain.live({ images, history: historyText(), onFallback: fallbackNote });
     const state = STATE_MAP[r.estado] || "yellow";
     session.log.push({ time: clock(), estado: r.estado, frase: r.frase, detalle: r.detalle, minuto: r.minuto, marcador: r.marcador });
     const tag = [r.minuto && `min ${r.minuto}`, r.marcador].filter(Boolean).join(" · ");
@@ -173,6 +176,10 @@ async function analyzeLive() {
     session.inFlight = false;
     avatar.classList.remove("thinking");
   }
+}
+
+function fallbackNote(model) {
+  addFeed("yellow", "Modelo saturado", `${model} no respondió; reintentando con ${DEFAULT_LIVE_MODEL}.`);
 }
 
 // Temporizador de análisis (también en un worker para que no se frene en segundo plano).
@@ -210,7 +217,7 @@ async function startCoach() {
   $("statusBadge").classList.add("on");
   if (brain.ready) {
     setAvatar("green", "Coach activo. ¡A jugar!");
-    addFeed("green", "Coach iniciado", `Análisis cada ${cfg.interval} s con ${cfg.model}.`);
+    addFeed("green", "Coach iniciado", `Análisis cada ${cfg.interval} s con ${brain.getLiveModel()}.`);
   } else {
     setAvatar("yellow", "Solo captura: falta la API key");
     addFeed("yellow", "Modo solo captura", "Cargá tu API key de Gemini en Configuración para activar los consejos.");
@@ -266,7 +273,7 @@ async function withBusy(btn, fn) {
 
 $("btnPre").onclick = () => withBusy($("btnPre"), async () => {
   if (!capture.active) throw new Error("Iniciá el coach y mostrá la plantilla rival en pantalla.");
-  const r = await brain.pre({ image: capture.snapshot(null, 1280, 0.85) });
+  const r = await brain.pre({ image: capture.snapshot(null, 1280, 0.85), onFallback: fallbackNote });
   const box = $("preReport"); box.innerHTML = "";
   section(box, "Rival", r.rival);
   if (r.amenazas?.length) section(box, "Amenazas", list(r.amenazas));
@@ -287,8 +294,11 @@ $("btnPost").onclick = () => withBusy($("btnPost"), async () => {
   const sampled = Array.from({ length: Math.min(n, rest.length) }, (_, i) => rest[Math.floor(i * step)]);
   const moments = [...sampled, ...marked].sort((a, b) => a.time.localeCompare(b.time));
   const log = session.log.map((l) => `[${l.time}] ${l.estado}: ${l.frase} — ${l.detalle}`).join("\n");
-  const r = await brain.post({ moments, log });
+  const r = await brain.post({ moments, log, onFallback: fallbackNote });
   const box = $("postReport"); box.innerHTML = "";
+  const goal = el("div", null, "goal");
+  goal.append(el("b", "🎯 Objetivo para el próximo partido: "), document.createTextNode(r.objetivo_proximo_partido || "—"));
+  box.append(goal);
   section(box, "Resumen", r.resumen);
   (r.momentos || []).forEach((m) => {
     const d = el("div", null, "moment");
@@ -296,7 +306,38 @@ $("btnPost").onclick = () => withBusy($("btnPost"), async () => {
     box.append(d);
   });
   section(box, "Prioridades para entrenar", list(r.prioridades));
+  await historyRepo.add({
+    date: new Date().toISOString(),
+    result: r.resultado || "",
+    summary: r.resumen,
+    goal: r.objetivo_proximo_partido || "",
+    priorities: r.prioridades || [],
+    alerts: session.log.filter((l) => l.estado === "rojo").length,
+    tips: session.log.length,
+  });
+  renderHistory();
+  setAvatar("green", "Reporte listo. Guardado en el historial.");
 });
+
+// ---------- Historial ----------
+async function renderHistory() {
+  const items = await historyRepo.list();
+  const ul = $("history"); ul.innerHTML = "";
+  if (!items.length) { ul.append(el("li", "Todavía no hay partidos. Generá un reporte post-partido para guardar el primero.", "muted")); return; }
+  for (const m of items) {
+    const li = el("li");
+    const date = new Date(m.date).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
+    li.append(el("span", `${date}${m.result ? " · " + m.result : ""} · ${m.tips} consejos · ${m.alerts} alertas rojas`, "h-date"));
+    li.append(el("span", `🎯 ${m.goal || "—"}`, "h-goal"));
+    li.append(el("span", m.summary || ""));
+    ul.append(li);
+  }
+}
+$("btnClearHistory").onclick = async () => {
+  if (!confirm("¿Borrar todo el historial de partidos?")) return;
+  await historyRepo.clear();
+  renderHistory();
+};
 
 // ---------- Avatar flotante (Document Picture-in-Picture) ----------
 $("btnPip").onclick = async () => {
@@ -318,7 +359,8 @@ $("btnPip").onclick = async () => {
 const dlg = $("settings");
 function fillSettings() {
   $("cfgKey").value = cfg.key;
-  $("cfgModel").value = cfg.model;
+  $("cfgLiveModel").value = brain.getLiveModel();
+  $("cfgReportModel").value = brain.getReportModel();
   $("cfgInterval").value = cfg.interval;
   $("cfgCooldown").value = cfg.cooldown;
   $("cfgVoice").checked = cfg.voice;
@@ -332,7 +374,8 @@ $("btnTestVoice").onclick = () => { const v = cfg.voice; cfg.voice = true; sessi
 $("btnSave").onclick = (e) => {
   try { JSON.parse($("cfgMeta").value); } catch { e.preventDefault(); $("metaError").textContent = "El JSON de la meta no es válido."; return; }
   cfg.key = $("cfgKey").value.trim();
-  cfg.model = $("cfgModel").value.trim() || "gemini-flash-latest";
+  cfg.liveModel = $("cfgLiveModel").value.trim() || DEFAULT_LIVE_MODEL;
+  cfg.reportModel = $("cfgReportModel").value.trim() || DEFAULT_REPORT_MODEL;
   cfg.interval = Math.min(120, Math.max(5, +$("cfgInterval").value || 15));
   cfg.cooldown = Math.min(120, Math.max(5, +$("cfgCooldown").value || 25));
   cfg.voice = $("cfgVoice").checked;
@@ -346,6 +389,8 @@ $("btnSave").onclick = (e) => {
 // ---------- Inicio ----------
 (async () => {
   try { defaultMeta = JSON.stringify(await (await fetch("meta_actual.json")).json(), null, 2); } catch {}
+  delete cfg.model; // configuración vieja de un solo modelo
   renderRegions();
+  renderHistory();
   if (!brain.ready) addFeed("yellow", "Configurá tu API key", "Tocá ⚙ Configuración para pegar tu API key de Gemini. Sin key igual podés probar la captura.");
 })();
