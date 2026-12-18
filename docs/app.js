@@ -49,8 +49,10 @@ const capture = new ScreenCapture({
 
 // ---------- Avatar y voz ----------
 const avatar = $("avatar");
+const STATE_LABEL = { idle: "En espera", green: "Vas bien", yellow: "Ajuste", red: "Alerta" };
 function setAvatar(state, text) {
   avatar.dataset.state = state;
+  avatar.querySelector(".avatar-label").textContent = STATE_LABEL[state] || STATE_LABEL.idle;
   if (text != null) $("avatarText").textContent = text;
   avatar.classList.remove("pulse"); void avatar.offsetWidth; avatar.classList.add("pulse");
 }
@@ -102,9 +104,10 @@ function renderRegions() {
   layer.innerHTML = "";
   for (const [name, r] of Object.entries(cfg.regions)) {
     const d = document.createElement("div");
-    d.className = "region-box" + (name === activeRegion() ? " active" : "");
+    d.className = "region-box" + (name === activeRegion() ? " active" : "") + (r.y < 0.06 ? " label-below" : "");
     d.dataset.r = name;
-    d.textContent = name;
+    const tag = document.createElement("span"); tag.textContent = name === "energia" ? "energía" : name;
+    d.append(tag);
     Object.assign(d.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
     layer.append(d);
   }
@@ -161,9 +164,11 @@ async function analyzeLive() {
       ["Zona del jugador controlado (barra de energía):", capture.snapshot(cfg.regions.energia, 640)],
     ];
     if (cfg.full) images.push(["Pantalla completa (reducida):", full]);
+    const t0 = performance.now();
     const r = await brain.live({ images, history: historyText(), onFallback: fallbackNote });
     const state = STATE_MAP[r.estado] || "yellow";
     session.log.push({ time: clock(), estado: r.estado, frase: r.frase, detalle: r.detalle, minuto: r.minuto, marcador: r.marcador });
+    updateScoreboard(r, performance.now() - t0);
     const tag = [r.minuto && `min ${r.minuto}`, r.marcador].filter(Boolean).join(" · ");
     setAvatar(state, r.frase);
     addFeed(state, r.frase, [r.detalle, tag && `(${tag})`].filter(Boolean).join(" "));
@@ -176,6 +181,27 @@ async function analyzeLive() {
     session.inFlight = false;
     avatar.classList.remove("thinking");
   }
+}
+
+// ---------- Tablero de datos ----------
+function updateScoreboard(r, latencyMs) {
+  if (r?.marcador) $("statScore").textContent = r.marcador.replace(/\s*-\s*/, " : ").toUpperCase();
+  if (r?.minuto) {
+    const m = parseInt(r.minuto, 10);
+    $("statMinute").textContent = Number.isFinite(m) ? `${m}'` : r.minuto;
+  }
+  $("statTips").textContent = session.log.length;
+  const reds = session.log.filter((l) => l.estado === "rojo").length;
+  $("statAlerts").textContent = reds;
+  $("statAlerts").classList.toggle("hot", reds > 0);
+  if (latencyMs != null) $("statLatency").textContent = `${(latencyMs / 1000).toFixed(1)} s`;
+}
+function resetScoreboard() {
+  $("statScore").textContent = "— : —";
+  $("statMinute").textContent = "—";
+  $("statLatency").textContent = "—";
+  $("statFps").textContent = "—";
+  updateScoreboard(null);
 }
 
 function fallbackNote(model) {
@@ -210,10 +236,19 @@ async function startCoach() {
     return;
   }
   session.startedAt = Date.now();
+  if (session.reported) {
+    // El partido anterior ya tiene reporte: arrancamos uno nuevo.
+    session.log = [];
+    session.moments = [];
+    session.reported = false;
+    $("keyCount").textContent = 0;
+    resetScoreboard();
+  }
+  document.body.classList.add("is-live");
   $("previewEmpty").hidden = true;
   $("btnStart").hidden = true;
   $("btnStop").hidden = false;
-  $("statusBadge").textContent = "En vivo";
+  $("statusBadge").textContent = "Capturando";
   $("statusBadge").classList.add("on");
   if (brain.ready) {
     setAvatar("green", "Coach activo. ¡A jugar!");
@@ -226,6 +261,7 @@ async function startCoach() {
   statsTimer = setInterval(() => {
     const s = capture.stats;
     $("stats").textContent = `${s.fps.toFixed(1)} fps · ${s.ms.toFixed(1)} ms · ${s.width}x${s.height}`;
+    $("statFps").textContent = `${s.fps.toFixed(1)} fps`;
   }, 1000);
 }
 
@@ -233,6 +269,8 @@ function stopCoach(reason) {
   stopAnalysisLoop();
   clearInterval(statsTimer);
   if (capture.active) capture.stop();
+  document.body.classList.remove("is-live");
+  $("statFps").textContent = "—";
   $("previewEmpty").hidden = false;
   $("btnStart").hidden = false;
   $("btnStop").hidden = true;
@@ -315,6 +353,7 @@ $("btnPost").onclick = () => withBusy($("btnPost"), async () => {
     alerts: session.log.filter((l) => l.estado === "rojo").length,
     tips: session.log.length,
   });
+  session.reported = true;
   renderHistory();
   setAvatar("green", "Reporte listo. Guardado en el historial.");
 });
