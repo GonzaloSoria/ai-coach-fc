@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Coach FC</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>AI Coach FC</h1>
+      <span class="badge" id="statusBadge">Detenido</span>
+    </div>
+    <div class="top-actions">
+      <button id="btnStart" class="btn btn-primary">▶ Iniciar coach</button>
+      <button id="btnStop" class="btn btn-danger" hidden>■ Detener</button>
+      <button id="btnSettings" class="btn btn-ghost" aria-label="Configuración">⚙ Configuración</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <!-- Columna izquierda: captura -->
+    <section class="card card-capture">
+      <div class="card-head">
+        <h2>Captura del juego</h2>
+        <div class="stats" id="stats">— fps · — ms · —</div>
+      </div>
+      <div class="preview-wrap" id="previewWrap">
+        <video id="preview" autoplay muted playsinline></video>
+        <div class="regions-layer" id="regionsLayer"></div>
+        <div class="preview-empty" id="previewEmpty">
+          <p>Tocá <strong>Iniciar coach</strong> y elegí la pantalla o la ventana del FC.</p>
+          <p class="muted">La captura es pasiva, igual que compartir pantalla en Meet o Discord. No toca el juego.</p>
+        </div>
+      </div>
+      <div class="calib">
+        <span class="muted">Ajustar zona: elegí una y arrastrá sobre la vista previa</span>
+        <div class="seg" id="regionPicker">
+          <label><input type="radio" name="region" value="marcador" checked> Marcador</label>
+          <label><input type="radio" name="region" value="radar"> Radar</label>
+          <label><input type="radio" name="region" value="energia"> Energía</label>
+        </div>
+        <button id="btnResetRegions" class="btn btn-ghost btn-sm">Restablecer zonas</button>
+      </div>
+      <div class="crops">
+        <figure><canvas id="crop-marcador"></canvas><figcaption>Marcador</figcaption></figure>
+        <figure><canvas id="crop-radar"></canvas><figcaption>Radar</figcaption></figure>
+        <figure><canvas id="crop-energia"></canvas><figcaption>Energía</figcaption></figure>
+      </div>
+    </section>
+
+    <!-- Columna derecha: coach -->
+    <section class="card card-coach">
+      <div class="card-head">
+        <h2>Coach</h2>
+        <button id="btnPip" class="btn btn-ghost btn-sm" title="Ventana flotante siempre visible (Chrome/Edge)">⧉ Avatar flotante</button>
+      </div>
+      <div class="avatar-slot" id="avatarSlot">
+        <div class="avatar" id="avatar" data-state="idle">
+          <div class="avatar-ring"></div>
+          <svg viewBox="0 0 100 100" class="avatar-face" aria-hidden="true">
+            <circle cx="50" cy="50" r="38" class="face-bg"/>
+            <circle cx="37" cy="44" r="5" class="eye"/>
+            <circle cx="63" cy="44" r="5" class="eye"/>
+            <path d="M34 62 Q50 72 66 62" class="mouth"/>
+          </svg>
+          <div class="avatar-text" id="avatarText">Listo para arrancar</div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="live">En vivo</button>
+        <button class="tab" data-tab="pre">Pre-partido</button>
+        <button class="tab" data-tab="post">Post-partido</button>
+      </div>
+
+      <div class="tab-panel" data-panel="live">
+        <div class="row">
+          <button id="btnAnalyzeNow" class="btn btn-sm">Analizar ahora</button>
+          <button id="btnMark" class="btn btn-sm">★ Marcar momento</button>
+          <label class="toggle"><input type="checkbox" id="chkAuto" checked> Análisis automático</label>
+        </div>
+        <ul class="feed" id="feed"></ul>
+      </div>
+
+      <div class="tab-panel" data-panel="pre" hidden>
+        <p class="muted">Abrí la pantalla de la plantilla rival en el juego y tocá analizar. El coach usa la captura de ese momento.</p>
+        <button id="btnPre" class="btn btn-sm">Analizar plantilla rival</button>
+        <div class="report" id="preReport"></div>
+      </div>
+
+      <div class="tab-panel" data-panel="post" hidden>
+        <p class="muted">Al terminar, el coach revisa los momentos guardados (<span id="keyCount">0</span>) y arma el reporte.</p>
+        <button id="btnPost" class="btn btn-sm">Generar reporte</button>
+        <div class="report" id="postReport"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Configuración -->
+  <dialog id="settings">
+    <form method="dialog" class="settings-form">
+      <h2>Configuración</h2>
+      <label>API key de Gemini
+        <input type="password" id="cfgKey" placeholder="AIza..." autocomplete="off">
+        <small>Se guarda solo en este navegador. Conseguila gratis en Google AI Studio.</small>
+      </label>
+      <label>Modelo
+        <input type="text" id="cfgModel">
+        <small>Un modelo Flash de Gemini. Si da error 404, revisá el nombre.</small>
+      </label>
+      <div class="two">
+        <label>Análisis cada (segundos)
+          <input type="number" id="cfgInterval" min="5" max="120">
+        </label>
+        <label>Pausa mínima entre frases de voz (s)
+          <input type="number" id="cfgCooldown" min="5" max="120">
+        </label>
+      </div>
+      <label class="toggle"><input type="checkbox" id="cfgVoice"> Voz del coach</label>
+      <label class="toggle"><input type="checkbox" id="cfgFull"> Enviar también la pantalla completa (reducida) para dar contexto</label>
+      <label>Meta actual (JSON editable, se inyecta en el prompt)
+        <textarea id="cfgMeta" rows="10" spellcheck="false"></textarea>
+        <small id="metaError" class="error"></small>
+      </label>
+      <div class="row end">
+        <button type="button" id="btnMetaReset" class="btn btn-ghost btn-sm">Restaurar meta por defecto</button>
+        <button type="button" id="btnTestVoice" class="btn btn-ghost btn-sm">Probar voz</button>
+        <button value="cancel" class="btn btn-ghost">Cancelar</button>
+        <button value="save" id="btnSave" class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

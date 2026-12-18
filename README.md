@@ -20,3 +20,23 @@ Opciones:
 - `--out carpeta`: carpeta de salida (por defecto `captures/`).
 
 El script guarda una captura completa, recortes de ejemplo (marcador, radar y energía) y muestra cuánto tarda cada captura.
+
+## App web (dashboard)
+
+La carpeta `docs/` tiene la versión web, que se publica con GitHub Pages. Se usa desde **Chrome o Edge en la PC**:
+
+1. Abrí la página y tocá **⚙ Configuración** para pegar tu API key de Gemini (se guarda solo en tu navegador). Sin key funciona en modo solo captura.
+2. Tocá **▶ Iniciar coach** y elegí la pantalla o la ventana del FC.
+3. Ajustá las zonas (marcador, radar, energía) arrastrando sobre la vista previa.
+4. **⧉ Avatar flotante** abre una ventanita siempre visible con el coach.
+
+Pestañas: **En vivo** (consejos cada N segundos, con voz), **Pre-partido** (analiza la plantilla rival) y **Post-partido** (reporte de los momentos guardados).
+
+Para probarla en tu PC sin publicarla:
+
+```bash
+cd docs
+python -m http.server 8000
+```
+
+Después abrí http://localhost:8000.

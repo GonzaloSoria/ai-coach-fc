@@ -1,0 +1,18 @@
+{
+  "version": "plantilla-inicial",
+  "nota": "Editá este archivo (o el campo Meta en Configuración) con las reglas del parche actual.",
+  "defensa": [
+    "No sacar a los centrales con el cursor: defender con el mediocentro y contener (jockey) en vez de entrar.",
+    "Mantener la línea defensiva compacta; si el rival tiene delanteros rápidos, bajar la altura.",
+    "Cambiar de jugador (cursor) al que está más cerca de la línea de pase, no al que está más cerca de la pelota."
+  ],
+  "ataque": [
+    "Paciencia en la salida: pases cortos hasta encontrar al jugador libre entre líneas.",
+    "Usar el pase extra antes de rematar cuando el arquero está bien posicionado.",
+    "Cambiar el frente de ataque cuando el rival cierra un costado."
+  ],
+  "gestion": [
+    "Revisar la energía desde el minuto 55-60 y hacer cambios en laterales y extremos primero.",
+    "Si vas ganando en el final, pasar a una táctica más defensiva desde la cruceta."
+  ]
+}
