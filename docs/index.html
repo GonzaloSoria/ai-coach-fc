@@ -7,285 +7,334 @@
   <meta name="description" content="Entrenador táctico con IA para EA SPORTS FC: pre-partido, en vivo y post-partido.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="bg-pitch" aria-hidden="true"></div>
+  <!-- Íconos reutilizables -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-live" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-pre" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.5h6V4M9 10h6M9 14h4"/></symbol>
+    <symbol id="i-post" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+    <symbol id="i-train" viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="6" height="4" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3Z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-pitch" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 5v14"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+  </svg>
 
-  <!-- ===== Barra superior ===== -->
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="AI Coach FC">
-      <svg class="brand-mark" viewBox="0 0 48 48" aria-hidden="true">
-        <defs>
-          <linearGradient id="gMark" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#c8ff2e"/><stop offset="1" stop-color="#17e3c6"/>
-          </linearGradient>
-        </defs>
-        <path d="M24 3 42 11v13c0 11-7.6 18.5-18 21C13.6 42.5 6 35 6 24V11z" fill="none" stroke="url(#gMark)" stroke-width="3"/>
-        <path d="M16 31 24 15l8 16M19 26h10" fill="none" stroke="url(#gMark)" stroke-width="3" stroke-linecap="square"/>
-      </svg>
-      <span class="brand-text">
-        <strong>AI COACH <em>FC</em></strong>
-        <small>Entrenador táctico con IA</small>
-      </span>
-    </a>
-
-    <nav class="modes" role="tablist" aria-label="Modo">
-      <button class="tab active" data-tab="live"><span class="idx">01</span>En vivo</button>
-      <button class="tab" data-tab="pre"><span class="idx">02</span>Pre-partido</button>
-      <button class="tab" data-tab="post"><span class="idx">03</span>Post-partido</button>
-      <button class="tab" data-tab="history"><span class="idx">04</span>Historial</button>
-      <button class="tab" data-tab="train"><span class="idx">05</span>Entrenamiento</button>
+  <div class="app">
+    <!-- ===== Barra de íconos ===== -->
+    <nav class="rail" aria-label="Accesos rápidos">
+      <a class="rail-logo" href="./" title="AI Coach FC" aria-label="AI Coach FC">
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M24 4 41 11.5v12C41 34 34 41.5 24 44 14 41.5 7 34 7 23.5v-12z" fill="#fff"/>
+          <path d="M17 31 24 16l7 15M19.6 26h8.8" fill="none" stroke="#111" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+      <span class="rail-tile active" title="EA SPORTS FC 27">FC</span>
+      <div class="rail-modes">
+        <button class="rail-btn tab active" data-tab="live" title="En vivo" aria-label="En vivo"><svg><use href="#i-live"/></svg></button>
+        <button class="rail-btn tab" data-tab="pre" title="Pre-partido" aria-label="Pre-partido"><svg><use href="#i-pre"/></svg></button>
+        <button class="rail-btn tab" data-tab="post" title="Post-partido" aria-label="Post-partido"><svg><use href="#i-post"/></svg></button>
+        <button class="rail-btn tab" data-tab="history" title="Historial" aria-label="Historial"><svg><use href="#i-history"/></svg></button>
+        <button class="rail-btn tab" data-tab="train" title="Entrenamiento" aria-label="Entrenamiento"><svg><use href="#i-train"/></svg></button>
+      </div>
+      <div class="rail-sep"></div>
+      <button class="rail-btn" id="railStart" title="Iniciar coach" aria-label="Iniciar coach"><svg><use href="#i-play"/></svg></button>
+      <button class="rail-btn" id="railPip" title="Avatar flotante" aria-label="Avatar flotante"><svg><use href="#i-pip"/></svg></button>
+      <button class="rail-btn rail-bottom" id="railSettings" title="Configuración" aria-label="Configuración"><svg><use href="#i-gear"/></svg></button>
     </nav>
 
-    <div class="top-actions">
-      <span class="status" id="statusBadge">Detenido</span>
-      <button id="btnSettings" class="btn btn-icon" aria-label="Configuración" title="Configuración">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
-      </button>
-      <button id="btnStart" class="btn btn-primary">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>Iniciar coach
-      </button>
-      <button id="btnStop" class="btn btn-danger" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>Detener
-      </button>
-    </div>
-  </header>
-
-  <!-- ===== Tablero de datos ===== -->
-  <section class="scoreboard" aria-label="Datos del partido">
-    <div class="tile tile-score">
-      <span class="tile-label">Marcador</span>
-      <span class="tile-value" id="statScore">— : —</span>
-    </div>
-    <div class="tile">
-      <span class="tile-label">Minuto</span>
-      <span class="tile-value" id="statMinute">—</span>
-    </div>
-    <div class="tile">
-      <span class="tile-label">Indicaciones</span>
-      <span class="tile-value" id="statTips">0</span>
-    </div>
-    <div class="tile">
-      <span class="tile-label">Notas</span>
-      <span class="tile-value" id="statNotes">0</span>
-    </div>
-    <div class="tile tile-alert">
-      <span class="tile-label">Alertas rojas</span>
-      <span class="tile-value" id="statAlerts">0</span>
-    </div>
-    <div class="tile">
-      <span class="tile-label">Respuesta IA</span>
-      <span class="tile-value" id="statLatency">—</span>
-    </div>
-  </section>
-
-  <main class="layout">
-    <!-- ===== Columna izquierda: transmisión y libreta ===== -->
-    <div class="main-col">
-    <section class="panel panel-broadcast">
-      <div class="panel-head">
-        <h2><span class="live-dot"></span>Transmisión</h2>
-        <span class="mono muted" id="stats">— fps · — ms · —</span>
-      </div>
-
-      <div class="screen" id="previewWrap">
-        <video id="preview" autoplay muted playsinline></video>
-        <span class="corner c-tl"></span><span class="corner c-tr"></span>
-        <span class="corner c-bl"></span><span class="corner c-br"></span>
-        <div class="screen-empty" id="previewEmpty">
-          <div class="play-ring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></div>
-          <h3>Listo para el saque inicial</h3>
-          <p>Tocá <strong>Iniciar coach</strong> y elegí la pantalla o la ventana del juego.</p>
-          <p class="muted small">El coach mira toda la cancha, anota lo que pasa y te habla durante el partido. La captura es pasiva: no toca el juego.</p>
+    <!-- ===== Menú lateral ===== -->
+    <aside class="sidebar">
+      <div class="profile">
+        <div class="profile-avatar" id="miniAvatar" data-state="idle">
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <polygon points="60,10 103,35 103,85 60,110 17,85 17,35" class="hex"/>
+            <rect x="38" y="46" width="14" height="8" class="eye"/><rect x="68" y="46" width="14" height="8" class="eye"/>
+            <path d="M42 76 Q60 88 78 76" class="mouth"/>
+          </svg>
+        </div>
+        <div class="profile-text">
+          <strong>AI Coach FC</strong>
+          <span id="statusBadge" class="status">@detenido</span>
         </div>
       </div>
 
-      <div class="filmstrip-head">
-        <span class="label">Lo que ve el coach</span>
-        <span class="muted small" id="clipInfo">Pantalla completa · 1 fotograma por segundo</span>
-      </div>
-      <div class="filmstrip" id="filmstrip">
-        <figure><img alt=""><figcaption>—</figcaption></figure>
-        <figure><img alt=""><figcaption>—</figcaption></figure>
-        <figure><img alt=""><figcaption>—</figcaption></figure>
-        <figure><img alt=""><figcaption>—</figcaption></figure>
-      </div>
-    </section>
+      <label class="search">
+        <svg><use href="#i-search"/></svg>
+        <input type="search" id="search" placeholder="Buscar notas" autocomplete="off">
+        <kbd>⌘K</kbd>
+      </label>
 
-    <section class="panel panel-notebook">
-      <div class="panel-head">
-        <h2>Libreta del coach</h2>
-        <label class="switch"><input type="checkbox" id="chkObs" checked><span></span>Ver observaciones</label>
+      <div class="nav">
+        <button class="nav-item tab active" data-tab="live"><svg><use href="#i-live"/></svg>En vivo</button>
+        <button class="nav-item tab" data-tab="pre"><svg><use href="#i-pre"/></svg>Pre-partido</button>
+        <button class="nav-item tab" data-tab="post"><svg><use href="#i-post"/></svg>Post-partido</button>
+        <button class="nav-item tab" data-tab="history"><svg><use href="#i-history"/></svg>Historial</button>
+        <button class="nav-item tab" data-tab="train"><svg><use href="#i-train"/></svg>Entrenamiento</button>
       </div>
-      <ul class="notebook" id="notebook">
-        <li class="empty muted">Cuando arranque el partido, el coach va a anotar acá lo que ve: patrones del rival, tus aciertos y tus vicios.</li>
-      </ul>
-    </section>
 
-    </div>
+      <details class="side-group" open>
+        <summary>Enfoque del coach <svg><use href="#i-chev"/></svg></summary>
+        <div class="focus-list" id="planFocus"></div>
+      </details>
 
-    <!-- ===== Columna derecha: coach ===== -->
-    <aside class="side">
-      <section class="coach-card">
-        <div class="coach-card-head">
-          <span class="label">Tu coach</span>
-          <button id="btnPip" class="btn btn-ghost btn-sm" title="Ventana flotante siempre visible (Chrome/Edge)">
-            <svg viewBox="0 0 24 24" class="icon-stroke" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><rect x="12" y="12" width="6" height="4" fill="currentColor"/></svg>Flotante
-          </button>
+      <div class="side-bottom">
+        <button class="nav-item" id="btnSettings"><svg><use href="#i-gear"/></svg>Configuración</button>
+        <button class="cta-card" id="ctaStart">
+          <span id="ctaLabel">Iniciar coach</span>
+          <span class="cta-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        </button>
+        <a class="nav-item" href="https://github.com/GonzaloSoria/ai-coach-fc/issues" target="_blank" rel="noopener"><svg><use href="#i-bulb"/></svg>Pedir una función</a>
+        <a class="nav-item" href="https://github.com/GonzaloSoria/ai-coach-fc#readme" target="_blank" rel="noopener"><svg><use href="#i-help"/></svg>Ayuda</a>
+      </div>
+    </aside>
+
+    <!-- ===== Contenido ===== -->
+    <main class="main">
+      <!-- Cabecera -->
+      <header class="hero">
+        <div class="hero-bg" id="heroBg"></div>
+        <div class="hero-top">
+          <span class="muted">Próximo análisis en:</span>
+          <span class="digits" id="nextIn"><b>–</b><b>–</b></span>
         </div>
-        <div class="avatar-slot" id="avatarSlot">
-          <div class="avatar" id="avatar" data-state="idle">
-            <div class="avatar-emblem">
-              <svg viewBox="0 0 120 120" class="avatar-face" aria-hidden="true">
-                <polygon points="60,4 108,32 108,88 60,116 12,88 12,32" class="hex-glow"/>
-                <polygon points="60,10 103,35 103,85 60,110 17,85 17,35" class="hex"/>
-                <rect x="38" y="46" width="14" height="8" class="eye"/>
-                <rect x="68" y="46" width="14" height="8" class="eye"/>
-                <path d="M42 76 Q60 88 78 76" class="mouth"/>
-              </svg>
+        <div class="hero-body">
+          <div class="avatar-slot" id="avatarSlot">
+            <div class="avatar" id="avatar" data-state="idle">
+              <div class="avatar-emblem">
+                <svg viewBox="0 0 120 120" class="avatar-face" aria-hidden="true">
+                  <polygon points="60,10 103,35 103,85 60,110 17,85 17,35" class="hex"/>
+                  <rect x="38" y="46" width="14" height="8" class="eye"/>
+                  <rect x="68" y="46" width="14" height="8" class="eye"/>
+                  <path d="M42 76 Q60 88 78 76" class="mouth"/>
+                </svg>
+              </div>
+              <div class="avatar-copy">
+                <span class="avatar-label" id="avatarLabel">En espera</span>
+                <div class="avatar-text" id="avatarText">Listo para arrancar</div>
+              </div>
             </div>
-            <span class="avatar-label" id="avatarLabel">En espera</span>
-            <div class="avatar-text" id="avatarText">Listo para arrancar</div>
+          </div>
+          <div class="hero-actions">
+            <button class="btn btn-icon-only" id="btnMark" title="Marcar momento" aria-label="Marcar momento"><svg><use href="#i-star"/></svg></button>
+            <button class="btn btn-outline" id="btnPip"><svg><use href="#i-pip"/></svg>Avatar flotante</button>
+            <button class="btn btn-dark" id="btnAnalyzeNow">Analizar ahora</button>
+            <button class="btn btn-primary" id="btnStart"><svg><use href="#i-play"/></svg>Iniciar coach</button>
+            <button class="btn btn-danger" id="btnStop" hidden><svg><use href="#i-stop"/></svg>Detener</button>
           </div>
         </div>
-      </section>
+        <p class="hero-sub" id="heroSub">Mira toda la cancha, anota lo que pasa y te habla durante el partido. Captura pasiva: no toca el juego.</p>
+      </header>
 
-      <section class="panel panel-plan">
-        <div class="panel-head"><h2>Plan del coach</h2><span class="muted small">Se aplica al instante</span></div>
-        <div class="plan-group">
-          <span class="label">Enfoque</span>
-          <div class="chips" id="planFocus"></div>
-        </div>
-        <div class="plan-group">
-          <span class="label">Estilo de juego</span>
-          <div class="chips" id="planStyle"></div>
-        </div>
-        <div class="plan-row">
-          <div class="plan-group">
-            <span class="label">Cuánto habla</span>
-            <div class="chips chips-seg" id="planVerbosity"></div>
-          </div>
-          <label class="plan-group">
-            <span class="label">Tu equipo (opcional)</span>
-            <input type="text" id="planTeam" placeholder="Ej.: camiseta blanca" maxlength="40">
+      <!-- Barra de filtros: plan del coach -->
+      <div class="filters">
+        <div class="seg seg-mobile" id="planFocusMobile" aria-label="Enfoque del coach"></div>
+        <div class="seg" id="planStyle" aria-label="Estilo de juego"></div>
+        <div class="filters-right">
+          <div class="seg" id="planVerbosity" aria-label="Cuánto habla"></div>
+          <label class="field">
+            <input type="text" id="planTeam" placeholder="Tu equipo (opcional)" maxlength="40">
           </label>
+          <label class="switch"><input type="checkbox" id="chkAuto" checked><span></span>Auto</label>
         </div>
+      </div>
+
+      <!-- ===== Vista: En vivo ===== -->
+      <section class="tab-panel view" data-panel="live">
+        <div class="cards">
+          <article class="card">
+            <div class="card-head">
+              <span class="card-icon"><svg><use href="#i-pitch"/></svg></span>
+              <strong>Partido</strong>
+              <span class="badge-live" id="liveBadge">Detenido</span>
+            </div>
+            <div class="card-big" id="statScore">— : —</div>
+            <div class="card-stats">
+              <div><span>Minuto</span><b id="statMinute">—</b><i class="bar bar-orange"></i></div>
+              <div><span>Clips</span><b id="statClips">0</b><i class="bar bar-green"></i></div>
+              <div><span>Momentos</span><b id="keyCount">0</b><i class="bar bar-purple"></i></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <span class="card-icon"><svg><use href="#i-chat"/></svg></span>
+              <strong>Coach</strong>
+              <span class="badge-plan" id="planBadge">Todo</span>
+            </div>
+            <div class="card-stats card-stats-lg">
+              <div><span>Indicaciones</span><b id="statTips">0</b><i class="bar bar-orange"></i></div>
+              <div><span>Notas</span><b id="statNotes">0</b><i class="bar bar-green"></i></div>
+              <div><span>Alertas</span><b id="statAlerts">0</b><i class="bar bar-red"></i></div>
+            </div>
+          </article>
+          <article class="card">
+            <div class="card-head">
+              <span class="card-icon"><svg><use href="#i-bolt"/></svg></span>
+              <strong>Análisis IA</strong>
+              <span class="badge-plan" id="modelBadge">Flash-Lite</span>
+            </div>
+            <div class="card-stats card-stats-lg">
+              <div><span>Respuesta</span><b id="statLatency">—</b><i class="bar bar-orange"></i></div>
+              <div><span>Captura</span><b id="statFps">—</b><i class="bar bar-green"></i></div>
+              <div><span>Resolución</span><b id="stats">—</b><i class="bar bar-purple"></i></div>
+            </div>
+          </article>
+        </div>
+
+        <div class="split">
+          <section class="panel">
+            <div class="panel-head">
+              <h2><span class="live-dot"></span>Transmisión</h2>
+              <span class="muted small" id="clipInfo">Pantalla completa · 1 fotograma por segundo</span>
+            </div>
+            <div class="screen" id="previewWrap">
+              <video id="preview" autoplay muted playsinline></video>
+              <div class="screen-empty" id="previewEmpty">
+                <div class="play-ring"><svg><use href="#i-play"/></svg></div>
+                <h3>Listo para el saque inicial</h3>
+                <p class="muted">Tocá <strong>Iniciar coach</strong> y elegí la pantalla o la ventana del juego.</p>
+              </div>
+            </div>
+            <div class="filmstrip" id="filmstrip">
+              <figure><img alt=""><figcaption>—</figcaption></figure>
+              <figure><img alt=""><figcaption>—</figcaption></figure>
+              <figure><img alt=""><figcaption>—</figcaption></figure>
+              <figure><img alt=""><figcaption>—</figcaption></figure>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head"><h2>Indicaciones</h2><span class="muted small">Lo que te dijo el coach</span></div>
+            <ul class="feed" id="feed"></ul>
+          </section>
+        </div>
+
+        <section class="panel table-panel">
+          <div class="panel-head">
+            <h2>Libreta del coach</h2>
+            <label class="switch"><input type="checkbox" id="chkObs" checked><span></span>Ver observaciones</label>
+          </div>
+          <div class="table-head"><span>Minuto</span><span>Anotación</span><span>Categoría</span><span>Tipo</span></div>
+          <ul class="notebook" id="notebook">
+            <li class="empty muted">Cuando arranque el partido, el coach va a anotar acá lo que ve: patrones del rival, tus aciertos y tus vicios.</li>
+          </ul>
+        </section>
       </section>
 
-      <section class="panel panel-mode">
-        <!-- En vivo -->
-        <div class="tab-panel" data-panel="live">
-          <div class="panel-head">
-            <h2>Indicaciones</h2>
-            <label class="switch"><input type="checkbox" id="chkAuto" checked><span></span>Automático</label>
-          </div>
-          <div class="row">
-            <button id="btnAnalyzeNow" class="btn btn-sm">Analizar ahora</button>
-            <button id="btnMark" class="btn btn-sm btn-outline">★ Marcar momento</button>
-          </div>
-          <ul class="feed" id="feed"></ul>
-        </div>
-
-        <!-- Pre-partido -->
-        <div class="tab-panel" data-panel="pre" hidden>
+      <!-- ===== Vista: Pre-partido ===== -->
+      <section class="tab-panel view" data-panel="pre" hidden>
+        <section class="panel">
           <div class="panel-head"><h2>Pre-partido</h2></div>
-          <p class="muted">Abrí la plantilla del rival en el juego, iniciá el coach y tocá analizar.</p>
-          <button id="btnPre" class="btn btn-primary btn-sm">Analizar plantilla rival</button>
+          <p class="muted">Abrí la plantilla del rival en el juego, iniciá el coach y tocá analizar. El plan respeta el estilo elegido arriba.</p>
+          <div class="row"><button id="btnPre" class="btn btn-primary">Analizar plantilla rival</button></div>
           <div class="report" id="preReport"></div>
-        </div>
+        </section>
+      </section>
 
-        <!-- Post-partido -->
-        <div class="tab-panel" data-panel="post" hidden>
-          <div class="panel-head"><h2>Post-partido</h2><span class="chip"><span id="keyCount">0</span> momentos</span></div>
-          <p class="muted">El coach revisa los momentos guardados y arma el diagnóstico con un único objetivo para el próximo partido.</p>
-          <button id="btnPost" class="btn btn-primary btn-sm">Generar reporte</button>
+      <!-- ===== Vista: Post-partido ===== -->
+      <section class="tab-panel view" data-panel="post" hidden>
+        <section class="panel">
+          <div class="panel-head"><h2>Post-partido</h2></div>
+          <p class="muted">El coach revisa su libreta y los momentos guardados, y arma el diagnóstico con un único objetivo para el próximo partido.</p>
+          <div class="row"><button id="btnPost" class="btn btn-primary">Generar reporte</button></div>
           <div class="report" id="postReport"></div>
-        </div>
+        </section>
+      </section>
 
-        <!-- Historial -->
-        <div class="tab-panel" data-panel="history" hidden>
+      <!-- ===== Vista: Historial ===== -->
+      <section class="tab-panel view" data-panel="history" hidden>
+        <section class="panel table-panel">
           <div class="panel-head">
             <h2>Historial</h2>
-            <button id="btnClearHistory" class="btn btn-ghost btn-sm">Borrar</button>
+            <button id="btnClearHistory" class="btn btn-dark btn-sm">Borrar historial</button>
           </div>
           <ul class="history" id="history"></ul>
-        </div>
+        </section>
+      </section>
 
-        <!-- Entrenamiento -->
-        <div class="tab-panel" data-panel="train" hidden>
-          <div class="panel-head"><h2>Entrenamiento</h2><span class="chip"><span id="lessonCount">0</span> lecciones</span></div>
-          <p class="muted">Pegá un link de YouTube de un partido pro, un análisis táctico o un tutorial de FC 27. El coach lo mira, saca lecciones y vos elegís cuáles guardar en su memoria.</p>
-          <div class="train-form">
-            <label class="plan-group"><span class="label">Link de YouTube</span>
-              <input type="url" id="trainUrl" placeholder="https://www.youtube.com/watch?v=...">
-            </label>
-            <div class="plan-row train-row">
-              <label class="plan-group"><span class="label">Desde (min)</span><input type="number" id="trainFrom" min="0" step="0.5" placeholder="0"></label>
-              <label class="plan-group"><span class="label">Hasta (min)</span><input type="number" id="trainTo" min="0" step="0.5" placeholder="10"></label>
-              <button id="btnTrain" class="btn btn-primary btn-sm">Estudiar video</button>
+      <!-- ===== Vista: Entrenamiento ===== -->
+      <section class="tab-panel view" data-panel="train" hidden>
+        <div class="split">
+          <section class="panel">
+            <div class="panel-head"><h2>Estudiar un video</h2></div>
+            <p class="muted">Pegá un link de YouTube de un partido pro, un análisis táctico o un tutorial de FC 27. El coach lo mira, saca lecciones y vos elegís cuáles guardar.</p>
+            <div class="train-form">
+              <label class="field field-block"><span>Link de YouTube</span>
+                <input type="url" id="trainUrl" placeholder="https://www.youtube.com/watch?v=...">
+              </label>
+              <div class="train-row">
+                <label class="field field-block"><span>Desde (min)</span><input type="number" id="trainFrom" min="0" step="0.5" placeholder="0"></label>
+                <label class="field field-block"><span>Hasta (min)</span><input type="number" id="trainTo" min="0" step="0.5" placeholder="10"></label>
+                <button id="btnTrain" class="btn btn-primary">Estudiar video</button>
+              </div>
+              <small class="muted">Usa el enfoque elegido en el menú. Conviene tramos de hasta 10-15 minutos para no gastar el límite gratis.</small>
+              <div class="search-links">
+                <span class="muted small">Buscar videos:</span>
+                <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+pro+gameplay+FUT+Champions">Partidos pro</a>
+                <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+how+to+defend+tutorial">Defensa</a>
+                <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+attacking+tips+tutorial">Ataque</a>
+                <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+best+tactics+formation+explained">Tácticas</a>
+                <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+gameplay+analisis+tactico">En español</a>
+              </div>
             </div>
-            <small class="muted">Usa el enfoque elegido en el Plan del coach. Conviene tramos de hasta 10-15 minutos para no gastar el límite gratis.</small>
-            <div class="search-links">
-              <span class="label">Buscar videos</span>
-              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+pro+gameplay+FUT+Champions">Partidos pro</a>
-              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+how+to+defend+tutorial">Defensa</a>
-              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+attacking+tips+tutorial">Ataque</a>
-              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+best+tactics+formation+explained">Tácticas</a>
-              <a target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=FC+27+gameplay+analisis+tactico">En español</a>
-            </div>
-          </div>
-          <div class="report" id="trainResult"></div>
-          <h3 class="mem-title">Memoria del coach</h3>
-          <ul class="lessons" id="lessonList"></ul>
+            <div class="report" id="trainResult"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><h2>Memoria del coach</h2><span class="badge-plan"><span id="lessonCount">0</span> lecciones</span></div>
+            <ul class="lessons" id="lessonList"></ul>
+          </section>
         </div>
       </section>
-    </aside>
-  </main>
 
-  <footer class="footer">
-    Proyecto independiente, sin afiliación con Electronic Arts. EA SPORTS FC es marca de su respectivo dueño.
-  </footer>
+      <footer class="footer">Proyecto independiente, sin afiliación con Electronic Arts. EA SPORTS FC es marca de su respectivo dueño.</footer>
+    </main>
+  </div>
 
   <!-- ===== Configuración ===== -->
   <dialog id="settings">
     <form method="dialog" class="settings-form">
       <div class="dialog-head">
         <h2>Configuración</h2>
-        <button value="cancel" class="btn btn-icon" aria-label="Cerrar">✕</button>
+        <button value="cancel" class="btn btn-dark btn-sm" aria-label="Cerrar">✕</button>
       </div>
-      <label>API key de Gemini
+      <label class="field field-block"><span>API key de Gemini</span>
         <input type="password" id="cfgKey" placeholder="Pegá tu key acá" autocomplete="off">
         <small>Se guarda solo en este navegador. Sacala gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (no hace falta facturación).</small>
       </label>
       <div class="two">
-        <label>Modelo en vivo (rápido)
-          <input type="text" id="cfgLiveModel">
-        </label>
-        <label>Modelo para reportes
-          <input type="text" id="cfgReportModel">
-        </label>
+        <label class="field field-block"><span>Modelo en vivo (rápido)</span><input type="text" id="cfgLiveModel"></label>
+        <label class="field field-block"><span>Modelo para reportes y videos</span><input type="text" id="cfgReportModel"></label>
       </div>
-      <small class="muted">En vivo conviene Flash-Lite (1-2 s). Si el modelo de reportes está saturado, se usa Flash-Lite como respaldo.</small>
       <div class="two">
-        <label>Analizar cada (segundos)
+        <label class="field field-block"><span>Analizar cada (segundos)</span>
           <input type="number" id="cfgInterval" min="4" max="60">
-          <small>Menos segundos = más en tiempo real, pero gasta más rápido el límite diario gratis. Recomendado: 6.</small>
+          <small>Menos segundos = más en tiempo real, pero gasta más rápido el límite diario. Recomendado: 6.</small>
         </label>
-        <label>Fotogramas por análisis
+        <label class="field field-block"><span>Fotogramas por análisis</span>
           <input type="number" id="cfgFrames" min="2" max="6">
           <small>Cuántas imágenes de los últimos segundos ve en cada análisis. Recomendado: 4.</small>
         </label>
       </div>
       <label class="switch"><input type="checkbox" id="cfgVoice"><span></span>Voz del coach</label>
-      <label>Meta actual (JSON editable, se inyecta en el prompt)
+      <label class="field field-block"><span>Base de conocimiento de FC 27 (JSON editable)</span>
         <textarea id="cfgMeta" rows="9" spellcheck="false"></textarea>
         <small id="metaError" class="error"></small>
       </label>
       <div class="row end">
-        <button type="button" id="btnMetaReset" class="btn btn-ghost btn-sm">Restaurar meta</button>
-        <button type="button" id="btnTestVoice" class="btn btn-ghost btn-sm">Probar voz</button>
+        <button type="button" id="btnMetaReset" class="btn btn-dark btn-sm">Restaurar base</button>
+        <button type="button" id="btnTestVoice" class="btn btn-dark btn-sm">Probar voz</button>
         <button value="save" id="btnSave" class="btn btn-primary">Guardar</button>
       </div>
     </form>

@@ -90,6 +90,7 @@ const avatar = $("avatar");
 const STATE_LABEL = { idle: "En espera", green: "Vas bien", yellow: "Ajuste", red: "Alerta" };
 function setAvatar(state, text) {
   avatar.dataset.state = state;
+  $("miniAvatar").dataset.state = state;
   avatar.querySelector(".avatar-label").textContent = STATE_LABEL[state] || STATE_LABEL.idle;
   if (text != null) $("avatarText").textContent = text;
   avatar.classList.remove("pulse"); void avatar.offsetWidth; avatar.classList.add("pulse");
@@ -137,9 +138,9 @@ function addNotebook(kind, cat, text, time) {
   const list = $("notebook");
   list.querySelector(".empty")?.remove();
   const li = el("li", null, kind);
-  li.append(el("span", time, "min"));
   const c = el("span", CAT_LABEL[cat] || "General", "cat"); c.dataset.c = cat;
-  li.append(c, el("span", text, "txt"));
+  li.append(el("span", time, "min"), el("span", text, "txt"), c, el("span", kind === "note" ? "Nota" : "Observación", "kind"));
+  applySearch(li);
   list.prepend(li);
   while (list.children.length > 250) list.lastChild.remove();
 }
@@ -147,6 +148,15 @@ function resetNotebook() {
   $("notebook").innerHTML = "";
   $("notebook").append(el("li", "Cuando arranque el partido, el coach va a anotar acá lo que ve: patrones del rival, tus aciertos y tus vicios.", "empty muted"));
 }
+// Buscador del menú lateral: filtra la libreta (⌘K / Ctrl+K para enfocarlo).
+function applySearch(li) {
+  const q = norm($("search").value || "");
+  li.classList.toggle("filtered", !!q && !norm(li.textContent).includes(q));
+}
+$("search").oninput = () => $("notebook").querySelectorAll("li:not(.empty)").forEach(applySearch);
+document.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("search").focus(); }
+});
 $("chkObs").onchange = () => $("notebook").classList.toggle("hide-obs", !$("chkObs").checked);
 
 const norm = (t) => t.toLowerCase().normalize("NFD").replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
@@ -179,6 +189,11 @@ function notebookText() {
 
 // ---------- Tira de fotogramas ----------
 function renderFilmstrip(frames) {
+  const latest = frames[frames.length - 1];
+  if (latest) {
+    $("heroBg").style.backgroundImage = `url(data:image/jpeg;base64,${latest.b64})`;
+    $("heroBg").classList.add("has-frame");
+  }
   const figs = $("filmstrip").querySelectorAll("figure");
   const last = frames[frames.length - 1]?.t ?? Date.now();
   figs.forEach((fig, i) => {
@@ -236,6 +251,8 @@ async function analyzeLive() {
   if (!frames.length) return;
   renderFilmstrip(frames);
   session.lastAnalysisAt = Date.now();
+  session.clips = (session.clips || 0) + 1;
+  $("statClips").textContent = session.clips;
   const latest = frames[frames.length - 1];
   if (!brain.ready) {
     if (Date.now() - session.lastMomentAt > 30000) storeMoment(latest.b64);
@@ -304,6 +321,8 @@ function startAnalysisLoop() {
   stopAnalysisLoop();
   if (!$("chkAuto").checked) return;
   analysisTimer = createWorkerTimer();
+  session.loopStartedAt = Date.now();
+  session.lastAnalysisAt = 0;
   analysisTimer.start(Math.max(4, cfg.interval) * 1000, analyzeLive);
 }
 function stopAnalysisLoop() {
@@ -321,7 +340,8 @@ async function startCoach() {
   }
   if (session.reported || !session.startedAt) {
     // Partido nuevo (el anterior ya tiene reporte o es el primero).
-    Object.assign(session, { notes: [], obs: [], log: [], moments: [], reported: false, startedAt: Date.now(), lastMomentAt: 0 });
+    Object.assign(session, { notes: [], obs: [], log: [], moments: [], clips: 0, reported: false, startedAt: Date.now(), lastMomentAt: 0 });
+    $("statClips").textContent = 0;
     $("keyCount").textContent = 0;
     $("feed").innerHTML = "";
     resetNotebook();
@@ -331,8 +351,7 @@ async function startCoach() {
   $("previewEmpty").hidden = true;
   $("btnStart").hidden = true;
   $("btnStop").hidden = false;
-  $("statusBadge").textContent = "Capturando";
-  $("statusBadge").classList.add("on");
+  setRunningUI(true);
   if (brain.ready) {
     const p = plan();
     setAvatar("green", "Coach activo. ¡A jugar!");
@@ -346,7 +365,9 @@ async function startCoach() {
   statsTimer = setInterval(() => {
     const s = capture.stats;
     const ago = session.lastAnalysisAt ? Math.round((Date.now() - session.lastAnalysisAt) / 1000) : null;
-    $("stats").textContent = `${s.fps.toFixed(1)} fps · ${s.width}x${s.height}`;
+    $("stats").textContent = s.height ? `${s.height}p` : "—";
+    $("statFps").textContent = `${s.fps.toFixed(1)} fps`;
+    renderCountdown();
     $("clipInfo").textContent = ago == null
       ? "Pantalla completa · 1 fotograma por segundo"
       : `Último clip: hace ${ago} s · ${cfg.frames} fotogramas de los últimos ${cfg.interval} s`;
@@ -361,15 +382,43 @@ function stopCoach(reason) {
   $("previewEmpty").hidden = false;
   $("btnStart").hidden = false;
   $("btnStop").hidden = true;
-  $("statusBadge").textContent = "Detenido";
-  $("statusBadge").classList.remove("on");
-  $("stats").textContent = "— fps · —";
+  setRunningUI(false);
+  $("stats").textContent = "—";
+  $("statFps").textContent = "—";
+  renderCountdown();
   setAvatar("idle", "Coach detenido");
   addFeed("idle", "Coach detenido", reason || `${session.notes.length} notas y ${session.moments.length} momentos guardados para el reporte.`);
 }
 
+// ---------- Estado visible de "coach corriendo" ----------
+function setRunningUI(on) {
+  $("statusBadge").textContent = on ? "@capturando" : "@detenido";
+  $("statusBadge").classList.toggle("on", on);
+  $("liveBadge").textContent = on ? "En vivo" : "Detenido";
+  $("ctaLabel").textContent = on ? "Detener coach" : "Iniciar coach";
+  $("ctaStart").classList.toggle("on", on);
+  $("railStart").classList.toggle("on", on);
+  $("railStart").title = on ? "Detener coach" : "Iniciar coach";
+  $("railStart").querySelector("use").setAttribute("href", on ? "#i-stop" : "#i-play");
+}
+
+function renderCountdown() {
+  const box = $("nextIn");
+  let txt = "––";
+  if (capture.active && analysisTimer) {
+    const base = session.lastAnalysisAt || session.loopStartedAt;
+    const left = Math.max(0, Math.ceil((base + cfg.interval * 1000 - Date.now()) / 1000));
+    txt = String(Math.min(left, 99)).padStart(2, "0");
+  }
+  box.innerHTML = "";
+  for (const ch of txt) box.append(el("b", ch));
+}
+
+const toggleCoach = () => (capture.active ? stopCoach() : startCoach());
 $("btnStart").onclick = startCoach;
 $("btnStop").onclick = () => stopCoach();
+$("ctaStart").onclick = toggleCoach;
+$("railStart").onclick = toggleCoach;
 $("btnAnalyzeNow").onclick = () => { if (capture.active) analyzeLive(); else addFeed("yellow", "Primero iniciá el coach"); };
 $("btnMark").onclick = () => {
   if (!capture.active) return addFeed("yellow", "Primero iniciá el coach");
@@ -388,21 +437,31 @@ function renderChips(containerId, options, key) {
     b.setAttribute("aria-pressed", String(cfg[key] === value));
     b.onclick = () => {
       cfg[key] = value; save();
-      box.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      renderAllChips();
+      renderBadges();
       if (capture.active) addFeed("idle", "Plan actualizado", `Enfoque: ${FOCUS[cfg.focus].label} · Estilo: ${STYLES[cfg.style].label} · Habla: ${VERBOSITY[cfg.verbosity].label}`);
     };
     box.append(b);
   }
 }
-renderChips("planFocus", FOCUS, "focus");
-renderChips("planStyle", STYLES, "style");
-renderChips("planVerbosity", VERBOSITY, "verbosity");
+function renderBadges() {
+  $("planBadge").textContent = `${FOCUS[cfg.focus].label} · ${STYLES[cfg.style].label}`;
+  const m = brain.getLiveModel();
+  $("modelBadge").textContent = /lite/i.test(m) ? "Flash-Lite" : m.replace(/^gemini-/, "");
+}
+function renderAllChips() {
+  renderChips("planFocus", FOCUS, "focus");
+  renderChips("planFocusMobile", FOCUS, "focus");
+  renderChips("planStyle", STYLES, "style");
+  renderChips("planVerbosity", VERBOSITY, "verbosity");
+}
+renderAllChips();
 $("planTeam").value = cfg.team;
 $("planTeam").onchange = () => { cfg.team = $("planTeam").value; save(); };
 
 // ---------- Pestañas ----------
 document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
-  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.dataset.tab === t.dataset.tab));
   document.querySelectorAll(".tab-panel").forEach((p) => (p.hidden = p.dataset.panel !== t.dataset.tab));
 }));
 
@@ -581,6 +640,8 @@ function fillSettings() {
   $("metaError").textContent = "";
 }
 $("btnSettings").onclick = () => { fillSettings(); dlg.showModal(); };
+$("railSettings").onclick = () => $("btnSettings").click();
+$("railPip").onclick = () => $("btnPip").click();
 $("btnMetaReset").onclick = () => { $("cfgMeta").value = defaultMeta; };
 $("btnTestVoice").onclick = () => speak("Cuidado con sacar a los centrales", false, true);
 $("btnSave").onclick = (e) => {
@@ -593,6 +654,7 @@ $("btnSave").onclick = (e) => {
   cfg.voice = $("cfgVoice").checked;
   cfg.meta = $("cfgMeta").value.trim() === defaultMeta.trim() ? "" : $("cfgMeta").value;
   save();
+  renderBadges();
   if (capture.active) startAnalysisLoop();
   addFeed("green", "Configuración guardada", brain.ready ? "Coach con IA activado." : "Sin API key: solo captura.");
 };
@@ -602,5 +664,7 @@ $("btnSave").onclick = (e) => {
   try { defaultMeta = JSON.stringify(await (await fetch("meta_actual.json", { cache: "no-cache" })).json(), null, 2); } catch {}
   renderHistory();
   renderLessons();
+  renderBadges();
+  renderCountdown();
   if (!brain.ready) addFeed("yellow", "Configurá tu API key", "Tocá el engranaje (Configuración) para pegar tu API key de Gemini. Sin key igual podés probar la captura.");
 })();
