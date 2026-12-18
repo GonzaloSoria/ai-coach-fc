@@ -135,7 +135,7 @@
             <button class="btn btn-danger" id="btnStop" hidden><svg><use href="#i-stop"/></svg>Detener</button>
           </div>
         </div>
-        <p class="hero-sub" id="heroSub">Mira toda la cancha, anota lo que pasa y te habla durante el partido. Captura pasiva: no toca el juego.</p>
+        <p class="hero-sub" id="heroSub">Mira toda la cancha, anota lo que pasa y te habla en vivo con voz natural (Gemini Live). Captura pasiva: no toca el juego.</p>
       </header>
 
       <!-- Barra de filtros: plan del coach -->
@@ -186,9 +186,9 @@
               <span class="badge-plan" id="modelBadge">Flash-Lite</span>
             </div>
             <div class="card-stats card-stats-lg">
-              <div><span>Respuesta</span><b id="statLatency">—</b><i class="bar bar-orange"></i></div>
+              <div><span>Análisis</span><b id="statLatency">—</b><i class="bar bar-orange"></i></div>
+              <div><span>Voz</span><b id="statVoice">—</b><i class="bar bar-purple"></i></div>
               <div><span>Captura</span><b id="statFps">—</b><i class="bar bar-green"></i></div>
-              <div><span>Resolución</span><b id="stats">—</b><i class="bar bar-purple"></i></div>
             </div>
           </article>
         </div>
@@ -216,7 +216,11 @@
           </section>
 
           <section class="panel">
-            <div class="panel-head"><h2>Indicaciones</h2><span class="muted small">Lo que te dijo el coach</span></div>
+            <div class="panel-head">
+              <h2>Voz del coach</h2>
+              <label class="switch" title="Mostrar también el texto de lo que dice"><input type="checkbox" id="chkCaptions"><span></span>Subtítulos</label>
+            </div>
+            <p class="muted small feed-hint">Las indicaciones son habladas. Tocá ▶ para volver a escuchar una.</p>
             <ul class="feed" id="feed"></ul>
           </section>
         </div>
@@ -309,10 +313,11 @@
         <h2>Configuración</h2>
         <button value="cancel" class="btn btn-dark btn-sm" aria-label="Cerrar">✕</button>
       </div>
-      <label class="field field-block"><span>API key de Gemini</span>
-        <input type="password" id="cfgKey" placeholder="Pegá tu key acá" autocomplete="off">
-        <small>Se guarda solo en este navegador. Sacala gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (no hace falta facturación).</small>
-      </label>
+      <p class="conn" id="connStatus"></p>
+      <div class="two">
+        <label class="field field-block"><span>Voz del coach</span><select id="cfgVoiceName"></select></label>
+        <label class="field field-block"><span>Modelo de voz (Gemini Live)</span><select id="cfgVoiceModel"></select></label>
+      </div>
       <div class="two">
         <label class="field field-block"><span>Modelo en vivo (rápido)</span><input type="text" id="cfgLiveModel"></label>
         <label class="field field-block"><span>Modelo para reportes y videos</span><input type="text" id="cfgReportModel"></label>
@@ -327,11 +332,17 @@
           <small>Cuántas imágenes de los últimos segundos ve en cada análisis. Recomendado: 4.</small>
         </label>
       </div>
-      <label class="switch"><input type="checkbox" id="cfgVoice"><span></span>Voz del coach</label>
+      <label class="switch"><input type="checkbox" id="cfgVoice"><span></span>El coach habla durante el partido</label>
       <label class="field field-block"><span>Base de conocimiento de FC 27 (JSON editable)</span>
         <textarea id="cfgMeta" rows="9" spellcheck="false"></textarea>
         <small id="metaError" class="error"></small>
       </label>
+      <div id="devBox" class="dev-box" hidden>
+        <label class="field field-block"><span>Modo desarrollador · API key de Gemini</span>
+          <input type="password" id="cfgDevKey" placeholder="Solo para probar sin el servidor" autocomplete="off">
+          <small>Queda solo en este navegador. Los usuarios no la necesitan: la web usa el servidor del coach.</small>
+        </label>
+      </div>
       <div class="row end">
         <button type="button" id="btnMetaReset" class="btn btn-dark btn-sm">Restaurar base</button>
         <button type="button" id="btnTestVoice" class="btn btn-dark btn-sm">Probar voz</button>

@@ -1,0 +1,88 @@
+name: Servidor del coach
+
+# Publica worker/ en Cloudflare Workers (gratis) y conecta la web con ese servidor.
+# Necesita estos secretos del repo (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN  token de Cloudflare con la plantilla "Edit Cloudflare Workers"
+#   GEMINI_API_KEY        la API key de Gemini (queda guardada solo en Cloudflare)
+#   CLOUDFLARE_ACCOUNT_ID (opcional) solo si el token tiene acceso a más de una cuenta
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ["worker/**", ".github/workflows/deploy-worker.yml"]
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar secretos
+        id: check
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GK: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$CF" ] || [ -z "$GK" ]; then
+            echo "::warning::Faltan los secretos CLOUDFLARE_API_TOKEN y/o GEMINI_API_KEY. Ver README → Servidor del coach."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ok == 'true'
+        with:
+          node-version: 22
+
+      - name: Publicar el Worker
+        id: deploy
+        if: steps.check.outputs.ok == 'true'
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          set -o pipefail
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          SECRETS="$RUNNER_TEMP/secrets.json"
+          trap 'rm -f "$SECRETS"' EXIT
+          # La key viaja a Cloudflare como secreto junto con el Worker; nunca queda en el repo ni en la web.
+          node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({ GEMINI_API_KEY: process.env.GEMINI_API_KEY }), { mode: 0o600 })' "$SECRETS"
+          npx --yes wrangler@4.176.0 deploy --secrets-file "$SECRETS" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -n1)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+
+      - name: Conectar la web con el servidor
+        if: steps.check.outputs.ok == 'true'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$URL" ]; then echo "::error::No encontré la URL del Worker (¿la cuenta de Cloudflare tiene un subdominio workers.dev? Ver README)."; exit 1; fi
+          echo "Servidor: $URL"
+          curl -fsS --retry 5 --retry-delay 3 "$URL/health"; echo
+          printf '%s\n' \
+            '// URL del servidor del coach (Cloudflare Worker de la carpeta worker/).' \
+            '// La completa sola la Action "Servidor del coach" cuando se publica el Worker.' \
+            "export const API_BASE = \"$URL\";" > docs/config.js
+          if git diff --quiet -- docs/config.js; then echo "La web ya apuntaba a este servidor."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/config.js
+          git commit -m "Web: conectar con el servidor del coach"
+          git push
+          # Los push hechos con el token de la Action no siempre disparan Pages: se pide el build a mano.
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" >/dev/null || echo "::warning::No pude pedir el build de Pages; se va a publicar con el próximo push."

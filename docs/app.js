@@ -1,6 +1,8 @@
 import { ScreenCapture, createWorkerTimer } from "./capture.js";
 import { CoachBrain, DEFAULT_LIVE_MODEL, DEFAULT_REPORT_MODEL, FOCUS, STYLES, VERBOSITY } from "./brain.js";
 import { historyRepo, lessonsRepo } from "./storage.js";
+import { connectionMode, devKey } from "./gemini.js";
+import { CoachVoice, DEFAULT_VOICE_MODEL, VOICE_MODELS, VOICES } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "aicoachfc.v1";
@@ -13,8 +15,10 @@ const CAT_LABEL = { ataque: "Ataque", defensa: "Defensa", transicion: "Transici�
 let defaultMeta = "{}";
 const cfg = Object.assign(
   {
-    key: "",
     liveModel: DEFAULT_LIVE_MODEL,
+    voiceModel: DEFAULT_VOICE_MODEL,
+    voiceName: "Puck",
+    captions: false,
     reportModel: DEFAULT_REPORT_MODEL,
     interval: 6,
     frames: 4,
@@ -27,11 +31,16 @@ const cfg = Object.assign(
   },
   JSON.parse(localStorage.getItem(STORE) || "{}"),
 );
-for (const old of ["model", "regions", "full", "cooldown"]) delete cfg[old]; // claves de versiones anteriores
+// La API key ya no se configura en la web: si quedó de una versión anterior, pasa al modo desarrollador.
+if (cfg.key) { devKey.set(cfg.key.trim()); }
+for (const old of ["key", "model", "regions", "full", "cooldown"]) delete cfg[old]; // claves de versiones anteriores
+if (!VOICE_MODELS[cfg.voiceModel]) cfg.voiceModel = DEFAULT_VOICE_MODEL;
+if (!VOICES[cfg.voiceName]) cfg.voiceName = "Puck";
 if (!FOCUS[cfg.focus]) cfg.focus = "general";
 if (!STYLES[cfg.style]) cfg.style = "equilibrado";
 if (!VERBOSITY[cfg.verbosity]) cfg.verbosity = "normal";
 const save = () => localStorage.setItem(STORE, JSON.stringify(cfg));
+save(); // guarda la configuración ya migrada (sin la key vieja)
 
 // ---------- Estado del partido ----------
 const session = {
@@ -52,7 +61,6 @@ let lessonsCache = [];
 
 // ---------- Módulos ----------
 const brain = new CoachBrain({
-  getKey: () => cfg.key.trim(),
   getLiveModel: () => cfg.liveModel?.trim() || DEFAULT_LIVE_MODEL,
   getReportModel: () => cfg.reportModel?.trim() || DEFAULT_REPORT_MODEL,
   getMeta: () => cfg.meta || defaultMeta,
@@ -96,6 +104,37 @@ function setAvatar(state, text) {
   avatar.classList.remove("pulse"); void avatar.offsetWidth; avatar.classList.add("pulse");
 }
 
+// Voz del coach: Gemini Live. Si no está disponible, se usa la voz del navegador como respaldo.
+const voice = new CoachVoice({
+  getModel: () => cfg.voiceModel,
+  getVoice: () => cfg.voiceName,
+  getSystem: () => CoachBrain.voiceSystem(plan()),
+  getRaf: () => {
+    const w = window.documentPictureInPicture?.window || window;
+    return w.requestAnimationFrame.bind(w);
+  },
+  onTurn: (t) => {
+    const m = t.meta || {};
+    addVoiceItem({ state: m.state || "yellow", time: m.time || clock(), text: t.text || m.frase, audio: t.audio, duration: t.duration });
+    if (t.firstAudioMs != null) $("statVoice").textContent = `${(t.firstAudioMs / 1000).toFixed(1)} s`;
+  },
+  onSpeaking: (on) => {
+    avatar.classList.toggle("speaking", on);
+    $("miniAvatar").classList.toggle("speaking", on);
+    if (!cfg.captions && capture.active) $("avatarText").textContent = on ? "Hablando…" : "Mirando el partido…";
+  },
+  onLevel: (lvl) => avatar.style.setProperty("--lvl", lvl.toFixed(3)),
+  onStatus: (kind, detail) => {
+    if (kind === "error") {
+      $("statVoice").textContent = "Respaldo";
+      if (detail !== session.lastVoiceError) addFeed("yellow", "Voz de Gemini no disponible", `${detail} Mientras tanto habla la voz del navegador.`);
+      session.lastVoiceError = detail;
+    } else if (kind === "live") {
+      session.lastVoiceError = "";
+    }
+  },
+});
+
 let esVoice = null;
 function pickVoice() {
   const voices = speechSynthesis.getVoices();
@@ -105,21 +144,35 @@ function pickVoice() {
 }
 if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 
-// Devuelve true si la frase se dijo (respeta la pausa según "Cuánto habla").
-function speak(text, priority = false, force = false) {
-  if (!text || !("speechSynthesis" in window)) return false;
-  if (!cfg.voice && !force) return false;
-  const now = Date.now();
-  const cooldown = VERBOSITY[cfg.verbosity].cooldown;
-  const gap = (priority ? Math.min(8, cooldown) : cooldown) * 1000;
-  if (!force && now - session.lastSpeak < gap) return false;
-  session.lastSpeak = now;
+function browserSpeak(text) {
+  if (!text || !("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = esVoice?.lang || "es-AR";
   if (esVoice) u.voice = esVoice;
   u.rate = 1.12;
   speechSynthesis.speak(u);
+}
+
+const VOICE_TAG = { red: "ALERTA", yellow: "AJUSTE", green: "BIEN" };
+
+// El coach dice una indicación en voz alta. Devuelve true si la va a decir
+// (respeta la pausa entre frases según "Cuánto habla").
+function coachSay(frase, { state = "yellow", detail = "", frame = null, time = clock(), force = false } = {}) {
+  if (!frase) return false;
+  if (!cfg.voice && !force) return false;
+  const now = Date.now();
+  const cooldown = VERBOSITY[cfg.verbosity].cooldown;
+  const gap = (state === "red" ? Math.min(8, cooldown) : cooldown) * 1000;
+  if (!force && now - session.lastSpeak < gap) return false;
+  if (!force) session.lastSpeak = now; // el saludo y las pruebas no frenan la primera indicación
+  setAvatar(state, cfg.captions ? frase : null);
+  const prompt = `INDICACIÓN [${VOICE_TAG[state] || "AJUSTE"}]: ${frase}${detail ? `\nLo que se ve: ${detail}` : ""}`;
+  voice.say(prompt, { frame, priority: state === "red", meta: { state, time, frase } }).then((ok) => {
+    if (ok) return;
+    browserSpeak(frase);
+    addVoiceItem({ state, time, text: frase });
+  });
   return true;
 }
 
@@ -129,6 +182,30 @@ function addFeed(state, title, detail = "", time = clock()) {
   li.dataset.s = state;
   li.append(el("span", time, "t"), el("strong", title));
   if (detail) li.append(el("span", detail, "d"));
+  $("feed").prepend(li);
+  while ($("feed").children.length > 120) $("feed").lastChild.remove();
+}
+
+// Cada indicación queda como un audio: se escucha de nuevo con ▶ (el texto solo con "Subtítulos").
+const fmtDur = (sec) => `0:${String(Math.max(1, Math.round(sec))).padStart(2, "0")}`;
+function addVoiceItem({ state, time, text, audio, duration }) {
+  const li = el("li", null, "voice");
+  li.dataset.s = state;
+  const play = el("button", null, "play");
+  play.type = "button";
+  play.title = "Escuchar de nuevo";
+  play.setAttribute("aria-label", "Escuchar de nuevo");
+  play.innerHTML = '<svg><use href="#i-play"/></svg>';
+  play.onclick = () => (audio ? voice.replay(audio) : browserSpeak(text));
+  const wave = el("span", null, "wave");
+  const seed = [...(text || "x")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  for (let i = 0; i < 18; i++) {
+    const b = el("i");
+    b.style.height = `${25 + (((seed >>> (i % 24)) * (i + 3)) % 75)}%`;
+    wave.append(b);
+  }
+  li.append(play, el("span", time, "t"), wave, el("span", audio ? fmtDur(duration) : "voz PC", "dur"),
+    el("span", STATE_LABEL[state] || "Ajuste", "tag"), el("span", text || "", "cap"));
   $("feed").prepend(li);
   while ($("feed").children.length > 120) $("feed").lastChild.remove();
 }
@@ -288,15 +365,14 @@ async function analyzeLive() {
       important = true;
     }
 
-    // 3) Indicación por voz.
+    // 3) Indicación hablada (Gemini Live ve el último fotograma y la dice con su voz).
     const isRed = r.estado === "rojo";
     if (r.en_juego !== false && r.decir && r.frase && (isRed || !isRepeatedTip(r.frase))) {
       const state = STATE_MAP[r.estado] || "yellow";
-      const said = speak(r.frase, state === "red");
-      session.log.push({ time, at: Date.now(), estado: r.estado, frase: r.frase, detalle: r.observacion });
-      setAvatar(state, r.frase);
-      addFeed(state, r.frase, `${r.observacion || ""}${said || !cfg.voice ? "" : " (sin voz: pausa entre frases)"}`, time);
-      important = important || state === "red";
+      if (coachSay(r.frase, { state, detail: r.observacion, frame: latest.b64, time })) {
+        session.log.push({ time, at: Date.now(), estado: r.estado, frase: r.frase, detalle: r.observacion });
+        important = important || state === "red";
+      }
     }
 
     updateScoreboard(r, performance.now() - t0);
@@ -332,6 +408,7 @@ function stopAnalysisLoop() {
 // ---------- Iniciar / detener ----------
 let statsTimer = null;
 async function startCoach() {
+  voice.unlock(); // dentro del click: habilita el audio
   try {
     await capture.start(1);
   } catch (err) {
@@ -354,23 +431,23 @@ async function startCoach() {
   setRunningUI(true);
   if (brain.ready) {
     const p = plan();
-    setAvatar("green", "Coach activo. ¡A jugar!");
-    addFeed("green", "Coach iniciado", `Mira toda la cancha cada ${cfg.interval} s · Enfoque: ${FOCUS[p.focus].label} · Estilo: ${STYLES[p.style].label}.`);
-    speak("Coach activo. A jugar.", false, false);
+    setAvatar("green", "Mirando el partido…");
+    addFeed("green", "Coach iniciado", `Mira toda la cancha cada ${cfg.interval} s y te habla con su voz · Enfoque: ${FOCUS[p.focus].label} · Estilo: ${STYLES[p.style].label}.`);
+    coachSay("Coach activo, a jugar.", { state: "green", force: true });
   } else {
-    setAvatar("yellow", "Solo captura: falta la API key");
-    addFeed("yellow", "Modo solo captura", "Cargá tu API key de Gemini en Configuración para activar al coach.");
+    setAvatar("yellow", "Solo captura: el coach no tiene servidor");
+    addFeed("yellow", "Modo solo captura", "El coach todavía no está conectado a su servidor. Ver README → Servidor del coach.");
   }
   startAnalysisLoop();
   statsTimer = setInterval(() => {
     const s = capture.stats;
     const ago = session.lastAnalysisAt ? Math.round((Date.now() - session.lastAnalysisAt) / 1000) : null;
-    $("stats").textContent = s.height ? `${s.height}p` : "—";
+    const res = s.height ? `${s.height}p · ` : "";
     $("statFps").textContent = `${s.fps.toFixed(1)} fps`;
     renderCountdown();
     $("clipInfo").textContent = ago == null
-      ? "Pantalla completa · 1 fotograma por segundo"
-      : `Último clip: hace ${ago} s · ${cfg.frames} fotogramas de los últimos ${cfg.interval} s`;
+      ? `${res}Pantalla completa · 1 fotograma por segundo`
+      : `${res}Último clip: hace ${ago} s · ${cfg.frames} fotogramas de los últimos ${cfg.interval} s`;
   }, 1000);
 }
 
@@ -378,12 +455,12 @@ function stopCoach(reason) {
   stopAnalysisLoop();
   clearInterval(statsTimer);
   if (capture.active) capture.stop();
+  voice.stop();
   document.body.classList.remove("is-live");
   $("previewEmpty").hidden = false;
   $("btnStart").hidden = false;
   $("btnStop").hidden = true;
   setRunningUI(false);
-  $("stats").textContent = "—";
   $("statFps").textContent = "—";
   renderCountdown();
   setAvatar("idle", "Coach detenido");
@@ -439,6 +516,7 @@ function renderChips(containerId, options, key) {
       cfg[key] = value; save();
       renderAllChips();
       renderBadges();
+      voice.reset(); // la voz arranca una sesión nueva con el plan actualizado
       if (capture.active) addFeed("idle", "Plan actualizado", `Enfoque: ${FOCUS[cfg.focus].label} · Estilo: ${STYLES[cfg.style].label} · Habla: ${VERBOSITY[cfg.verbosity].label}`);
     };
     box.append(b);
@@ -447,7 +525,7 @@ function renderChips(containerId, options, key) {
 function renderBadges() {
   $("planBadge").textContent = `${FOCUS[cfg.focus].label} · ${STYLES[cfg.style].label}`;
   const m = brain.getLiveModel();
-  $("modelBadge").textContent = /lite/i.test(m) ? "Flash-Lite" : m.replace(/^gemini-/, "");
+  $("modelBadge").textContent = `${/lite/i.test(m) ? "Flash-Lite" : m.replace(/^gemini-/, "")} + Live`;
 }
 function renderAllChips() {
   renderChips("planFocus", FOCUS, "focus");
@@ -457,7 +535,7 @@ function renderAllChips() {
 }
 renderAllChips();
 $("planTeam").value = cfg.team;
-$("planTeam").onchange = () => { cfg.team = $("planTeam").value; save(); };
+$("planTeam").onchange = () => { cfg.team = $("planTeam").value; save(); voice.reset(); };
 
 // ---------- Pestañas ----------
 document.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
@@ -629,8 +707,21 @@ $("btnPip").onclick = async () => {
 
 // ---------- Configuración ----------
 const dlg = $("settings");
+const DEV = /(^|[?&#])dev\b/.test(location.search + location.hash); // modo desarrollador: web abierta con #dev
+function fillOptions(id, options, value) {
+  const sel = $(id); sel.innerHTML = "";
+  for (const [v, label] of Object.entries(options)) {
+    const o = el("option", label); o.value = v; o.selected = v === value; sel.append(o);
+  }
+}
+const CONNECTION_LABEL = {
+  server: "Conectado al servidor del coach. No hace falta ninguna key.",
+  dev: "Modo desarrollador: usa la key guardada en este navegador.",
+  none: "El coach todavía no tiene servidor (ver README → Servidor del coach).",
+};
 function fillSettings() {
-  $("cfgKey").value = cfg.key;
+  fillOptions("cfgVoiceName", VOICES, cfg.voiceName);
+  fillOptions("cfgVoiceModel", VOICE_MODELS, cfg.voiceModel);
   $("cfgLiveModel").value = brain.getLiveModel();
   $("cfgReportModel").value = brain.getReportModel();
   $("cfgInterval").value = cfg.interval;
@@ -638,15 +729,30 @@ function fillSettings() {
   $("cfgVoice").checked = cfg.voice;
   $("cfgMeta").value = cfg.meta || defaultMeta;
   $("metaError").textContent = "";
+  $("connStatus").textContent = CONNECTION_LABEL[connectionMode()];
+  $("connStatus").dataset.mode = connectionMode();
+  $("devBox").hidden = !(DEV || connectionMode() === "dev");
+  $("cfgDevKey").value = devKey.get();
 }
 $("btnSettings").onclick = () => { fillSettings(); dlg.showModal(); };
 $("railSettings").onclick = () => $("btnSettings").click();
 $("railPip").onclick = () => $("btnPip").click();
 $("btnMetaReset").onclick = () => { $("cfgMeta").value = defaultMeta; };
-$("btnTestVoice").onclick = () => speak("Cuidado con sacar a los centrales", false, true);
+$("btnTestVoice").onclick = () => {
+  voice.unlock();
+  const before = [cfg.voiceName, cfg.voiceModel];
+  cfg.voiceName = $("cfgVoiceName").value;
+  cfg.voiceModel = $("cfgVoiceModel").value;
+  if (before[0] !== cfg.voiceName || before[1] !== cfg.voiceModel) voice.reset();
+  if (connectionMode() === "none") return browserSpeak("Cuidado con sacar a los centrales");
+  coachSay("Cuidado con sacar a los centrales.", { state: "yellow", force: true });
+};
 $("btnSave").onclick = (e) => {
   try { JSON.parse($("cfgMeta").value); } catch { e.preventDefault(); $("metaError").textContent = "El JSON de la base de conocimiento no es válido."; return; }
-  cfg.key = $("cfgKey").value.trim();
+  if (!$("devBox").hidden) devKey.set($("cfgDevKey").value.trim());
+  const voiceChanged = cfg.voiceName !== $("cfgVoiceName").value || cfg.voiceModel !== $("cfgVoiceModel").value;
+  cfg.voiceName = $("cfgVoiceName").value;
+  cfg.voiceModel = $("cfgVoiceModel").value;
   cfg.liveModel = $("cfgLiveModel").value.trim() || DEFAULT_LIVE_MODEL;
   cfg.reportModel = $("cfgReportModel").value.trim() || DEFAULT_REPORT_MODEL;
   cfg.interval = Math.min(60, Math.max(4, +$("cfgInterval").value || 6));
@@ -654,10 +760,19 @@ $("btnSave").onclick = (e) => {
   cfg.voice = $("cfgVoice").checked;
   cfg.meta = $("cfgMeta").value.trim() === defaultMeta.trim() ? "" : $("cfgMeta").value;
   save();
+  if (voiceChanged) voice.reset();
   renderBadges();
   if (capture.active) startAnalysisLoop();
-  addFeed("green", "Configuración guardada", brain.ready ? "Coach con IA activado." : "Sin API key: solo captura.");
+  addFeed("green", "Configuración guardada", CONNECTION_LABEL[connectionMode()]);
 };
+
+// Subtítulos: por defecto el coach solo habla; con esto se ve también el texto.
+function applyCaptions() {
+  document.body.classList.toggle("captions", cfg.captions);
+  $("chkCaptions").checked = cfg.captions;
+}
+$("chkCaptions").onchange = () => { cfg.captions = $("chkCaptions").checked; save(); applyCaptions(); };
+applyCaptions();
 
 // ---------- Inicio ----------
 (async () => {
@@ -666,5 +781,5 @@ $("btnSave").onclick = (e) => {
   renderLessons();
   renderBadges();
   renderCountdown();
-  if (!brain.ready) addFeed("yellow", "Configurá tu API key", "Tocá el engranaje (Configuración) para pegar tu API key de Gemini. Sin key igual podés probar la captura.");
+  if (!brain.ready) addFeed("yellow", "Coach sin servidor", "Todavía no está conectado a su servidor de IA (ver README → Servidor del coach). Igual podés probar la captura.");
 })();

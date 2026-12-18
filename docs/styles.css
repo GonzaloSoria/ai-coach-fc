@@ -194,6 +194,16 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .avatar[data-state="red"] .mouth { d: path("M42 86 Q60 72 78 86"); }
 .avatar.pulse .avatar-emblem { animation: pop .5s ease-out; }
 .avatar.thinking .eye { animation: blink .8s infinite; }
+/* Hablando: la boca y el brillo siguen el volumen de la voz (--lvl de 0 a 1) */
+.avatar { --lvl: 0; }
+.avatar.speaking .avatar-emblem {
+  transform: scale(calc(1 + var(--lvl) * .12));
+  box-shadow: 0 0 0 3px rgba(0,0,0,.5), 0 0 calc(26px + var(--lvl) * 40px) color-mix(in srgb, var(--c) 75%, transparent);
+  transition: transform .06s linear, box-shadow .06s linear;
+}
+.avatar.speaking .mouth { d: path("M42 74 Q60 96 78 74"); }
+.avatar.speaking .avatar-label::after { content: " · hablando"; }
+.profile-avatar.speaking { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent); }
 .avatar-copy { display: grid; gap: 4px; min-width: 0; }
 .avatar-label { justify-self: start; font-size: 11.5px; font-weight: 600; color: var(--c); padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, transparent); }
 .avatar[data-state="idle"] .avatar-label { color: var(--orange-2); background: rgba(255,106,31,.12); }
@@ -315,6 +325,19 @@ body.is-live .live-dot { background: var(--red); box-shadow: 0 0 8px var(--red);
 .feed .t { font: 11px var(--mono); color: var(--s); margin-right: 8px; }
 .feed strong { font-size: 13.5px; font-weight: 600; }
 .feed .d { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.feed-hint { margin: -6px 0 10px; }
+/* Indicaciones habladas: se muestran como audios */
+.feed li.voice { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; }
+.feed li.voice .t { margin: 0; }
+.feed .play { width: 30px; height: 30px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; background: color-mix(in srgb, var(--s) 22%, transparent); color: var(--s); }
+.feed .play svg { width: 13px; height: 13px; margin-left: 2px; }
+.feed .play:hover { background: color-mix(in srgb, var(--s) 38%, transparent); }
+.feed .wave { display: flex; align-items: center; gap: 2px; height: 22px; min-width: 0; overflow: hidden; }
+.feed .wave i { flex: 0 0 3px; border-radius: 2px; background: color-mix(in srgb, var(--s) 70%, var(--muted)); opacity: .8; }
+.feed .dur { font: 11.5px var(--mono); color: var(--muted); }
+.feed .tag { font-size: 11.5px; font-weight: 600; color: var(--s); }
+.feed .cap { display: none; grid-column: 2 / -1; font-size: 13.5px; font-weight: 600; }
+body.captions .feed .cap { display: block; }
 
 /* Libreta como tabla */
 .table-head, .notebook li:not(.empty) {
@@ -384,6 +407,15 @@ dialog::backdrop { background: rgba(0,0,0,.65); backdrop-filter: blur(3px); }
 .dialog-head h2 { font-size: 18px; }
 .settings-form small { font-size: 12px; color: var(--muted); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field select {
+  height: 38px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); outline: none;
+  background: var(--panel); color: var(--text); font: 13.5px var(--font); width: 100%;
+}
+.field select:focus { border-color: var(--orange); }
+.conn { margin: 0; padding: 10px 12px; border-radius: 8px; font-size: 13px; background: var(--panel-2); border-left: 3px solid var(--green); }
+.conn[data-mode="dev"] { border-left-color: var(--yellow); }
+.conn[data-mode="none"] { border-left-color: var(--red); }
+.dev-box { padding: 12px; border-radius: 8px; border: 1px dashed var(--line-2); }
 
 /* Ventana flotante (Picture-in-Picture) */
 body.pip { display: grid; place-items: center; min-height: 100vh; overflow: hidden; padding: 12px; background: var(--bg); }

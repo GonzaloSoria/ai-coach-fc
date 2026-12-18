@@ -1,6 +1,6 @@
-// Cerebro táctico: llamadas a la API de Gemini con salida JSON estructurada.
+// Cerebro táctico: llamadas a Gemini con salida JSON estructurada (vía el servidor del coach).
 
-const API = "https://generativelanguage.googleapis.com/v1beta/models";
+import { generate, isConnected } from "./gemini.js";
 
 // Probado: Flash-Lite responde en 1-2,5 s (ideal en vivo); Flash normal es más profundo pero tarda más.
 export const DEFAULT_LIVE_MODEL = "gemini-flash-lite-latest";
@@ -41,15 +41,14 @@ Reglas:
 - Usá la "meta actual" del parche como referencia principal.`;
 
 export class CoachBrain {
-  constructor({ getKey, getLiveModel, getReportModel, getMeta, getLessons }) {
-    this.getKey = getKey;
+  constructor({ getLiveModel, getReportModel, getMeta, getLessons }) {
     this.getLiveModel = getLiveModel;
     this.getReportModel = getReportModel;
     this.getMeta = getMeta;
     this.getLessons = getLessons || (() => "");
   }
 
-  get ready() { return !!this.getKey(); }
+  get ready() { return isConnected(); }
 
   _system(extra) {
     const lessons = this.getLessons();
@@ -62,6 +61,17 @@ export class CoachBrain {
 - Enfoque del coach: ${(FOCUS[focus] || FOCUS.general).prompt}
 - Estilo de juego que quiere: ${(STYLES[style] || STYLES.equilibrado).prompt}
 - Su equipo: ${team ? team : "el del futbolista que tiene el indicador (cursor) encima"}.`;
+  }
+
+  // Instrucciones para la voz (Gemini Live): dice en voz alta lo que decide el cerebro.
+  static voiceSystem({ focus, style, team }) {
+    return `Sos la voz de "AI Coach FC", un entrenador de EA SPORTS FC que le habla al jugador mientras juega, como desde el banco de suplentes.
+Hablás en español rioplatense con voseo: enérgico, claro y muy breve.
+Cuando recibas un mensaje "INDICACIÓN [...]", decila en voz alta en el acto, en máximo 12 palabras.
+- [ALERTA]: urgente, con tono de grito corto. [AJUSTE]: firme. [BIEN]: refuerzo positivo.
+- Sin saludos, sin muletillas largas, sin decir que sos una IA y sin agregar ideas nuevas.
+- Podés usar la imagen del partido para sonar natural (zona de la cancha, el rival), pero respetá la idea de la indicación.
+Plan del jugador: enfoque ${(FOCUS[focus] || FOCUS.general).label}; estilo ${(STYLES[style] || STYLES.equilibrado).label}${team ? `; juega con ${team}` : ""}.`;
   }
 
   // Si el modelo elegido está saturado (503/429/500), reintenta una vez con Flash-Lite.
@@ -79,26 +89,20 @@ export class CoachBrain {
   }
 
   async _request({ model, system, parts, schema, temperature = 0.4, timeoutMs = 60000, mediaResolution }) {
-    const key = this.getKey();
-    if (!key) throw new Error("Falta la API key de Gemini (Configuración).");
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     let res;
     try {
-      res = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
-        signal: ctrl.signal,
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            temperature, responseMimeType: "application/json", responseSchema: schema,
-            ...(mediaResolution ? { mediaResolution } : {}),
-          },
-        }),
-      });
+      res = await generate(model, {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          temperature, responseMimeType: "application/json", responseSchema: schema,
+          ...(mediaResolution ? { mediaResolution } : {}),
+        },
+      }, { signal: ctrl.signal });
     } catch (e) {
+      if (e.status === 0) throw e; // sin servidor configurado
       const err = new Error(e.name === "AbortError" ? `${model} tardó demasiado en responder` : `Sin conexión con Gemini (${e.message})`);
       err.retryable = true;
       throw err;
@@ -109,8 +113,7 @@ export class CoachBrain {
       let msg = `${res.status}`;
       try { msg += ` · ${(await res.json()).error?.message ?? ""}`; } catch {}
       if (res.status === 404) msg += " (revisá el nombre del modelo)";
-      if (res.status === 429) msg += " (límite de uso del plan gratis)";
-      if (res.status === 403) msg += " (revisá la API key)";
+      if (res.status === 429) msg += " (límite de uso: esperá un minuto)";
       if (res.status === 503) msg += " (modelo saturado)";
       const err = new Error(`${model}: ${msg}`);
       err.status = res.status;

@@ -1,0 +1,20 @@
+name = "ai-coach-fc"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+# Webs que pueden usar el servidor (separadas por coma).
+ALLOWED_ORIGINS = "https://gonzalosoria.github.io,http://localhost:8000,http://127.0.0.1:8000"
+
+# Límite por IP: análisis/reportes por minuto.
+[[ratelimits]]
+name = "GENERATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 40, period = 60 }
+
+# Límite por IP: sesiones de voz nuevas por minuto.
+[[ratelimits]]
+name = "TOKEN_LIMITER"
+namespace_id = "1002"
+simple = { limit = 10, period = 60 }
